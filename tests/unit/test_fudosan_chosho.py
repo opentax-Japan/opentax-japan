@@ -10,7 +10,7 @@ from pathlib import Path
 
 from opentax import api
 from opentax.etax.xtx import XtxError
-from opentax.payroll.fudosan import brokerage_values, calculate, purchase_values, total_values
+from opentax.payroll.fudosan import brokerage_values, calculate, fee_values, purchase_values, total_values
 
 CASE = Path(__file__).resolve().parents[1] / "cases" / "fudosan-chosho" / "input.json"
 SCHEMA = Path(__file__).resolve().parents[2] / ".cache" / "etax" / "ksk2-2026-08" / "files" / "e-tax19"
@@ -201,6 +201,16 @@ class FudosanChoshoTest(unittest.TestCase):
             change(d)
             with self.assertRaises(XtxError):
                 calculate(d)
+
+    def test_fee_tekiyo_only_submitted_rows(self):
+        d = _data()
+        d["exclude_tax"] = True
+        d["fees"] = [{"payee": {"name": "外交　太郎", "address": "東京都港区1-1", "kind": "個人"}, "class": "外交員等", "go": 4,
+                      "category": "外交員報酬", "amount": 440_000, "tax": 40_000, "withheld": 0, "tekiyo": "外交員メモ"},
+                     {"payee": {"name": "外交　太郎", "address": "東京都港区1-1", "kind": "個人"}, "go": 1,
+                      "category": "講演料", "amount": 66_000, "tax": 6_000, "withheld": 6126}]
+        v = fee_values(calculate(d)["fees"][0], True)
+        self.assertEqual(v["ECF00000"], "消費税等6,000円")   # 調書に書く行の分だけ（手引 35ページ）
 
     @unittest.skipUnless((SCHEMA / "19XMLスキーマ" / "hoteishiryo").exists(), "公式XSD（法定資料）がない（opentax fetch-spec --set ksk2-2026-08）")
     def test_xtx_passes_xsd(self):

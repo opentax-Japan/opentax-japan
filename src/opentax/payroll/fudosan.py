@@ -208,6 +208,8 @@ def calculate(data: dict) -> dict:
                 if flag:
                     notes.append(f"{o['name']}: 法人への{r['kubun']}（賃借料）は支払調書の対象外なので除きました（手引 25ページ）")
                     continue
+            if any(x in r["kubun"] for x in ("保証金", "敷金")):
+                notes.append(f"{o['name']}: {r['kubun']}は返還を要しない部分（月や年の経過で返還不要になる部分を含む）だけが使用料等です（手引 26ページ 3(1)イ）")
             amt, tax = _amount(r, f"{w}.rows[{j}]", ex)
             o["rows"].append({**r, "_amount": amt})
             o["tax"] += tax
@@ -325,19 +327,21 @@ def calculate(data: dict) -> dict:
         if f["kind"] != payee["kind"]:
             raise XtxError(f"{f['name']}: 個人か個人以外かが行によって違います")
         x = f["rows"].setdefault((t["category"], t.get("detail"), go, cls), {"category": t["category"], "detail": t.get("detail"), "go": go, "cls": cls,
-                                                                           "_amount": 0, "withheld": 0, "unpaid": 0, "unpaid_withheld": 0})
+                                                                           "_amount": 0, "withheld": 0, "unpaid": 0, "unpaid_withheld": 0,
+                                                                           "tax": 0, "tekiyo": []})
         x["_amount"] += amt
         x["withheld"] += withheld
         x["unpaid"] += unpaid
         x["unpaid_withheld"] += unpaid_tax
         f["classes"].add(cls)
-        f["tax"] += tax
+        x["tax"] += tax          # 摘要の消費税等・摘要は行（区分）ごとに持ち、調書に書く行の分だけ書く（手引 35ページ・24ページ ⑦）
         if t.get("tekiyo"):
-            f["tekiyo"].append(t["tekiyo"])
+            x["tekiyo"].append(t["tekiyo"])
     fees = []
     for k, f in payees.items():
         rows = list(f["rows"].values())
-        if len(rows) > 6:
+        over_rows = [r for r in rows if sum(x["_amount"] for x in rows if x["cls"] == r["cls"]) > FEE_LIMITS[r["cls"]]]
+        if len(over_rows) > 6:
             raise XtxError(f"{f['name']}: 報酬の明細が {len(rows)} 行あります。e-Tax の明細は6行までです")
         total = sum(r["_amount"] for r in rows)
         # 提出範囲（手引 23ページの表）: 区分ごとに同一の人の年中の合計で判定し、超えた区分の行だけ支払調書に書く
@@ -429,11 +433,13 @@ def fee_values(f: dict, exclude_tax: bool) -> dict:
          "ECE00040": [r["unpaid"] or None for r in rows], "ECE00050": [r["_amount"] for r in rows],
          "ECE00070": [r["unpaid_withheld"] or None for r in rows], "ECE00080": [r["withheld"] for r in rows]}
     tekiyo = []
-    if exclude_tax and f["tax"]:
-        tekiyo.append(f"消費税等{f['tax']:,}円")
-    tekiyo += f["tekiyo"]
+    tax = sum(r["tax"] for r in rows)
+    if exclude_tax and tax:
+        tekiyo.append(f"消費税等{tax:,}円")
+    for r in rows:
+        tekiyo += r["tekiyo"]
     if tekiyo:
-        v["ECF00000"] = "　".join(tekiyo)
+        v["ECF00000"] = "　".join(OrderedDict.fromkeys(tekiyo))
     return v
 
 
