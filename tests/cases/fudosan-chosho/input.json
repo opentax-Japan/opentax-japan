@@ -1,0 +1,194 @@
+{
+ "format": "opentax-fudosan-chosho/1",
+ "year": 2026,
+ "filer": {
+  "kind": "法人",
+  "name": "オープン不動産株式会社",
+  "name_kana": "オープンフドウサン",
+  "address": "東京都千代田区霞が関三丁目1番1号",
+  "tax_office": "麹町",
+  "user_id": "1234567890123456",
+  "representative": "国税　太郎",
+  "tel": "03-0000-0000"
+ },
+ "purchases": [
+  {
+   "payee": {
+    "name": "国税　一郎",
+    "address": "東京都千代田区霞が関一丁目1番1号"
+   },
+   "items": [
+    {
+     "type": "土地",
+     "location": "東京都千代田区大手町一丁目2番3号",
+     "detail": "宅地",
+     "quantity": "150.25",
+     "unit": "㎡",
+     "acquired_on": "2026-08-27",
+     "amount": 4800000
+    }
+   ],
+   "manner": "売買",
+   "payments": [
+    {
+     "date": "2026-08-27",
+     "method": "現金",
+     "amount": 400000
+    },
+    {
+     "date": "2026-09-28",
+     "method": "振込",
+     "amount": 4400000
+    }
+   ],
+   "agent": {
+    "name": "株式会社税務不動産",
+    "address": "東京都千代田区丸の内一丁目1番1号",
+    "fee_date": "2026-09-28",
+    "amount": 220000,
+    "tax": 20000
+   }
+  },
+  {
+   "payee": {
+    "name": "財務　花子",
+    "address": "東京都中央区銀座一丁目1番1号"
+   },
+   "items": [
+    {
+     "type": "建物",
+     "location": "東京都中央区銀座一丁目1番1号",
+     "detail": "木造・居宅",
+     "quantity": "1",
+     "unit": "戸",
+     "acquired_on": "2026-05-10",
+     "amount": 900000
+    }
+   ],
+   "manner": "売買",
+   "payments": [
+    {
+     "date": "2026-05-10",
+     "method": "振込",
+     "amount": 900000
+    }
+   ]
+  }
+ ],
+ "brokerage": [
+  {
+   "payee": {
+    "name": "仲介不動産株式会社",
+    "address": "東京都港区芝公園一丁目1番1号"
+   },
+   "rows": [
+    {
+     "kubun": "譲受け",
+     "date": "2026-11-30",
+     "amount": 370000,
+     "tax": 33636
+    }
+   ],
+   "properties": [
+    {
+     "type": "土地",
+     "location": "東京都港区芝一丁目1番1号",
+     "quantity": "200",
+     "unit": "㎡",
+     "price": 9262000
+    }
+   ]
+  },
+  {
+   "payee": {
+    "name": "紹介　次郎",
+    "address": "東京都港区芝二丁目2番2号"
+   },
+   "rows": [
+    {
+     "kubun": "譲渡",
+     "date": "2026-06-30",
+     "amount": 110000,
+     "tax": 10000
+    }
+   ]
+  }
+ ],
+ "rents": [
+  {
+   "payee": {
+    "name": "国税　花子",
+    "address": "東京都千代田区霞が関二丁目2番2号",
+    "kind": "個人"
+   },
+   "rows": [
+    {
+     "kubun": "家賃",
+     "location": "東京都千代田区霞が関三丁目1番1号",
+     "detail": "事務所",
+     "basis": "12か月 月100,000円",
+     "amount": 1200000
+    }
+   ]
+  },
+  {
+   "payee": {
+    "name": "貸ビル株式会社",
+    "address": "東京都港区新橋一丁目1番1号",
+    "kind": "法人"
+   },
+   "rows": [
+    {
+     "kubun": "家賃",
+     "location": "東京都港区新橋一丁目1番1号",
+     "detail": "倉庫",
+     "amount": 600000
+    },
+    {
+     "kubun": "更新料",
+     "location": "東京都港区新橋一丁目1番1号",
+     "detail": "倉庫",
+     "amount": 200000
+    }
+   ]
+  }
+ ],
+ "fees": [
+  {
+   "payee": {
+    "name": "司法書士　登記一郎",
+    "address": "東京都千代田区九段南一丁目1番1号",
+    "kind": "個人"
+   },
+   "go": 2,
+   "category": "司法書士報酬",
+   "detail": "登記",
+   "amount": 231330,
+   "withheld": 18408
+  },
+  {
+   "payee": {
+    "name": "司法書士　登記二郎",
+    "address": "東京都千代田区九段南二丁目2番2号",
+    "kind": "個人"
+   },
+   "go": 2,
+   "category": "司法書士報酬",
+   "detail": "登記",
+   "amount": 27500,
+   "withheld": 1531
+  },
+  {
+   "payee": {
+    "name": "税理士法人オープン",
+    "address": "東京都千代田区九段南三丁目3番3号",
+    "kind": "個人以外"
+   },
+   "go": 2,
+   "category": "税理士報酬",
+   "detail": "決算",
+   "amount": 330000,
+   "withheld": 0
+  }
+ ]
+}

@@ -446,6 +446,20 @@ def nencho_export(calculated: dict, schema_root: Path, today: datetime.date | No
     return build_xtx(d["year"], d["filer"], calculated["people"], zeimusho, today or datetime.date.today(), submitted)
 
 
+def fudosan_chosho_calculate(data: dict) -> dict:
+    """不動産等の譲受けの対価・あっせん手数料の支払調書の集計と提出の要否（OpenTax PINK）。"""
+    from .payroll.fudosan import calculate
+    return calculate(data)
+
+
+def fudosan_chosho_export(calculated: dict, schema_root: Path, today: datetime.date | None = None,
+                          submitted: datetime.date | None = None) -> bytes:
+    """不動産等の譲受けの対価・あっせん手数料の支払調書（及び同合計表）の .xtx（手続 PHS0051）。"""
+    from .payroll.fudosan import build_xtx
+    zeimusho = (schema_root / Path(*ZEIMUSHO_XSD.split("/"))).read_bytes()
+    return build_xtx(calculated, zeimusho, today or datetime.date.today(), submitted)
+
+
 def kyuyo_calculate(data: dict, timecards=None) -> dict:
     """給与計算（勤怠から明細まで。令和8年度の料率・令和8年分の税額表）。timecards: 社員→タイムカードの行、または CSV のバイト列の並び。"""
     from .payroll.kyuyo import calculate, read_timecard_csv

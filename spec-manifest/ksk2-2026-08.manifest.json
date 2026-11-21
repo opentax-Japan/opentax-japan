@@ -4945,6 +4945,56 @@
       "xsd_documentation_date": "2021-09-02",
       "group": "HSZ600-3-0group",
       "xsd_sha256": "035c9a2a3071f75efec9f40aafb8d1ae7e73c11db7d0e8cf5e8297487f4fcdef"
+    },
+    {
+      "form_id": "HSZ592",
+      "label": "不動産等の譲受けの対価の支払調書",
+      "mvp": false,
+      "stage": "pink",
+      "procedure": "PHS0051",
+      "xsd": "19XMLスキーマ/hoteishiryo/HSZ592-002.xsd",
+      "version": "2.0",
+      "xsd_documentation_date": "2023-09-05",
+      "group": "HSZ592-2-0group",
+      "xsd_sha256": "c0bf463173da5c2d30b1d82b4357505bd23bf7655b0eb9c01df7dd92db5be77c"
+    },
+    {
+      "form_id": "HSZ601",
+      "label": "不動産等の売買又は貸付けのあっせん手数料の支払調書",
+      "mvp": false,
+      "stage": "pink",
+      "procedure": "PHS0051",
+      "field_spec_workbook": "16XML構造設計書等【法定資料】/帳票フィールド仕様書(法定資料)Ver6x.xlsx",
+      "field_spec_sheet": "HSZ601",
+      "xsd": "19XMLスキーマ/hoteishiryo/HSZ601-006.xsd",
+      "version": "6.0",
+      "xsd_documentation_date": "2020-09-09",
+      "group": "HSZ601-6-0group",
+      "xsd_sha256": "ae1b3269c07f28ee807b0972b2e34b9fe49d9a3dd9b21ba97c29afbd8abcdacd"
+    },
+    {
+      "form_id": "HSZ581",
+      "label": "不動産の使用料等の支払調書",
+      "mvp": false,
+      "stage": "pink",
+      "procedure": "PHS0051",
+      "xsd": "19XMLスキーマ/hoteishiryo/HSZ581-005.xsd",
+      "version": "5.0",
+      "xsd_documentation_date": "2020-09-09",
+      "group": "HSZ581-5-0group",
+      "xsd_sha256": "83a7f465a680883a21d543bdd1a09dc8c5e99037f01c0f686e2bfe4fc5548d5d"
+    },
+    {
+      "form_id": "HSZ610",
+      "label": "報酬、料金、契約金及び賞金の支払調書",
+      "mvp": false,
+      "stage": "pink",
+      "procedure": "PHS0051",
+      "xsd": "19XMLスキーマ/hoteishiryo/HSZ610-004.xsd",
+      "version": "4.0",
+      "xsd_documentation_date": "2018-11-13",
+      "group": "HSZ610-4-0group",
+      "xsd_sha256": "aec36ffcac61c2e077e49f2d55e8166d7a5435183e294690ff20caff1170ae3d"
     }
   ]
 }

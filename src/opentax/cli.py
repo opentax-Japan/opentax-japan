@@ -582,6 +582,46 @@ def _nencho(args) -> int:
     return EXIT_OK
 
 
+def _fudosan_chosho(args) -> int:
+    """OpenTax PINK: 不動産等の譲受けの対価・あっせん手数料の支払調書と合計表。"""
+    import datetime as _dt
+    import json as _json
+    from . import api
+
+    c = api.fudosan_chosho_calculate(_json.loads(Path(args.input).read_text(encoding="utf-8")))
+    for p in c["purchases"]:
+        print(f"譲受け {p['name']}: {p['total']:,}円  {'提出する' if p['submit'] else '提出しない（100万円以下）'}")
+    for o in c["rents"]:
+        print(f"使用料 {o['name']}: {o['total']:,}円  {'提出する' if o['submit'] else '提出しない（15万円以下）'}")
+    for b in c["brokerage"]:
+        print(f"あっせん {b['name']}: {b['total']:,}円  {'提出する' if b['submit'] else '提出しない（15万円以下）'}")
+    for f in c["fees"]:
+        print(f"報酬 {f['name']}: {f['total']:,}円  源泉 {f['withheld']:,}円  {'提出する' if f['submit'] else '提出しない（提出範囲以下）'}")
+    for k, a in c["omitted"]:
+        print(f"あっせん {k[1]}: {a:,}円  譲受けの支払調書の「あっせんをした者」欄に書いたので省略")
+    for n in c["notes"]:
+        print(f"確かめてください: {n}")
+    if not args.output:
+        return EXIT_OK
+    schema_root = Path(args.cache_dir) / "ksk2-2026-08" / "files" / "e-tax19"
+    if args.cab:
+        schema_root = api.schema_from_cab(Path(args.cab).read_bytes())
+    if not schema_root.exists():
+        raise SpecError("公式XSD がありません。opentax fetch-spec --set ksk2-2026-08 を実行するか、--cab で e-tax19.CAB を指定してください")
+    submitted = _dt.date.fromisoformat(args.submitted) if args.submitted else None
+    xml = api.fudosan_chosho_export(c, schema_root, submitted=submitted)
+    errors = api.validate_xtx(xml, schema_root, "PHS0051")
+    if errors:
+        print(f"公式XSD の検証で誤りがあります（{len(errors)} 件）。.xtx は書き出しません")
+        for e in errors[:20]:
+            print(f"  {e}")
+        return EXIT_CHANGED
+    Path(args.output).write_bytes(xml)
+    print("公式XSD（手続 PHS0051）の検証: 誤りなし")
+    print(f"書き出しました: {args.output}（{len(xml):,} バイト）")
+    return EXIT_OK
+
+
 def _hoken(args) -> int:
     """OpenTax PINK: 給与所得者の保険料控除申告書（令和8年分）を、契約ごとの支払額から作る（様式の上に値）。"""
     import json as _json
@@ -865,6 +905,12 @@ def main(argv: list[str] | None = None) -> int:
     ky.add_argument("timecard", nargs="*", help="タイムカードの CSV（日付・出勤・退勤・休憩・休日の列）")
     ky.add_argument("--report", help="給与明細の HTML を書き出す先")
 
+    fc = sub.add_parser("fudosan-chosho", help="OpenTax PINK: 報酬・不動産の使用料等・譲受けの対価・あっせん手数料の支払調書と合計表（-o で .xtx）")
+    fc.add_argument("input", help="入力 JSON（format: opentax-fudosan-chosho/1。tests/cases/fudosan-chosho/input.json が見本）")
+    fc.add_argument("-o", "--output", help="書き出す .xtx（手続 PHS0051。公式XSD の検証を通ったときだけ書く）")
+    fc.add_argument("--submitted", help="提出日（YYYY-MM-DD）")
+    fc.add_argument("--cache-dir", default=".cache/etax")
+    fc.add_argument("--cab", help="国税庁から取った e-tax19.CAB（キャッシュの代わりに使う）")
     nc = sub.add_parser("nencho", help="OpenTax PINK: 年末調整（令和8年分）の年調年税額・過不足額、源泉徴収票・法定調書合計表（-o で .xtx）")
     nc.add_argument("input", help="入力 JSON（format: opentax-nencho/1。tests/cases/nencho-r08/input.json が見本）")
     nc.add_argument("-o", "--output", help="書き出す .xtx（手続 PHS0051。公式XSD の検証を通ったときだけ書く）")
@@ -905,7 +951,7 @@ def main(argv: list[str] | None = None) -> int:
     rc.add_argument("file", help="make は書類の JSON（make の引数と同じキー）、sum は QR を読んだ文字列のテキスト（1行1枚）")
 
     args = parser.parse_args(argv)
-    command = {"receipt": _receipt, "kigen": _kigen, "compare": _compare, "collect": _collect, "intake": _intake, "fetch-spec": _fetch_spec, "build-layout": _build_layout, "build-catalog": _build_catalog,
+    command = {"receipt": _receipt, "kigen": _kigen, "fudosan-chosho": _fudosan_chosho, "compare": _compare, "collect": _collect, "intake": _intake, "fetch-spec": _fetch_spec, "build-layout": _build_layout, "build-catalog": _build_catalog,
                "build-checks": _build_checks, "calculate": _calculate, "export-etax": _export_etax,
                "local-tax": _local_tax, "shohi": _shohi, "kojin": _kojin, "report": _report,
                "jigyosho": _jigyosho, "shukuhaku": _shukuhaku, "souzoku": _souzoku, "nencho": _nencho, "hoken": _hoken, "kyuyo": _kyuyo}[args.command]
