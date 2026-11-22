@@ -134,6 +134,15 @@ class SimplifiedConsumptionTaxTest(unittest.TestCase):
         self.assertIn("363,956", text)
         self.assertNotIn("課税売上割合・控除対象仕入税額等の計算表", text)
 
+    def test_refund_statement_chapter(self):
+        raw = json.loads((CASE.parent / "open-yushutsu-kanpu" / "input.json").read_text(encoding="utf-8"))
+        html = api.report(api.calculate(load("input.json")), shohi_input=raw, today=datetime.date(2026, 11, 26))
+        chapter = html.split("id='shohi'>", 1)[1].split("<section class='chapter'", 1)[0]
+        text = re.sub(r"<[^>]+>", " ", chapter)
+        self.assertIn("消費税の還付申告に関する明細書（法人用）", text)
+        for s in ("還付申告となった主な理由", "180,000", "320,000", "29,640", "T9876543210987", "継続", "当座"):
+            self.assertIn(s, text)
+
 
 if __name__ == "__main__":
     unittest.main()
