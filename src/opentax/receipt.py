@@ -9,12 +9,15 @@
   no    書類の番号　date 書類の日付（YYYY-MM-DD）　to 宛名（レシートは省いてよい）
   ref   領収書のとき、入金の元の請求書の番号（受け取った側が請求書と領収書を二重に取り込まないため）
   total 合計（incl が 1 なら税込）　incl 1＝金額は税込、0＝税抜
-  rates 税率ごとの [税率%, 合計（incl に従う）, 消費税額]（軽減税率は 8、標準税率は 10）
+  rates 税率ごとの [税率%, 合計（incl に従う）, 消費税額等]（軽減税率は 8、標準税率は 10。非課税・不課税の額は入れられない）
   items 明細 [取引日 YYYY-MM-DD か "", 内容, 金額 か null, 税率%（省略可）]
   items_omitted 1＝QR に入りきらず明細を省いた
 
 記載事項の考え方は、消費税法第57条の4第1項（適格請求書）・第2項（適格簡易請求書）。
-発行者名・登録番号・取引年月日・取引内容・税率ごとの対価の額と適用税率・税率ごとの消費税額・宛名（適格請求書のみ）。
+第1項: 発行者名と登録番号・取引年月日・取引の内容（軽減対象はその旨）・税率ごとの合計と適用税率・税率ごとの消費税額等・宛名。
+第2項（小売業など）: 宛名は要らず、消費税額等か適用税率のどちらかでよい。
+QR だけでは記載事項が欠けることがある（items を省いたとき内容・取引年月日が無い。まとめ請求の期間の項目は無い）。
+返還インボイス（第3項）・マイナスの金額は対象外。
 出典: e-Gov 法令検索 消費税法 https://laws.e-gov.go.jp/law/363AC0000000108 （2026-11-22 確認）。
 国の電子レシートの標準（経済産業省「標準電子レシート フォーマット仕様書」、ARTS Digital Receipt 準拠）は
 サーバー経由の連携の形で、QR 1つに収める形ではない。項目の対応づけは将来の課題（DESIGN §36）。
@@ -25,6 +28,7 @@ from __future__ import annotations
 import json
 import re
 from collections import defaultdict
+from fractions import Fraction
 
 FORMAT = "opentax-receipt/1"
 MAX_BYTES = 330          # 型番13-M（25mm 角で1マス約0.36mm）に収まる目安。超えたら明細を後ろから省く
@@ -38,7 +42,7 @@ class ReceiptError(ValueError):
 def _date(v, where, empty_ok=False):
     if empty_ok and v in ("", None):
         return ""
-    if not isinstance(v, str) or not re.fullmatch(r"(19|20)\d{2}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])", v):
+    if not isinstance(v, str) or not re.fullmatch(r"(19|20)[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])", v):
         raise ReceiptError(f"{where}: 日付は YYYY-MM-DD で書いてください: {v!r}")
     return v
 
@@ -58,11 +62,11 @@ def validate(d: dict) -> dict:
     for k in ("iss", "no"):
         if not isinstance(d.get(k), str) or not d[k].strip():
             raise ReceiptError(f"{k} がありません")
-    if "reg" in d and not re.fullmatch(r"T\d{13}", str(d["reg"])):
+    if "reg" in d and not re.fullmatch(r"T[0-9]{13}", str(d["reg"])):
         raise ReceiptError(f"登録番号は T＋13桁です: {d['reg']!r}")
     _date(d.get("date"), "date")
     _int(d.get("total"), "total")
-    if d.get("incl", 1) not in (0, 1):
+    if isinstance(d.get("incl"), bool) or d.get("incl", 1) not in (0, 1):
         raise ReceiptError("incl は 1（税込）か 0（税抜）です")
     rates = d.get("rates")
     if not isinstance(rates, list) or not rates:
@@ -75,7 +79,13 @@ def validate(d: dict) -> dict:
             raise ReceiptError(f"rates に税率 {r[0]}% が2回あります")
         seen.add(r[0])
         _int(r[1], f"rates[{i}] の合計")
-        _int(r[2], f"rates[{i}] の消費税額")
+        _int(r[2], f"rates[{i}] の消費税額等")
+        if r[1] < 0 or r[2] < 0:
+            raise ReceiptError("マイナスの金額（返還インボイス）は対象外です")
+        # 消費税額等は税率ごとの合計から1回だけ計算する（法第57条の4第1項第5号・令第70条の10）。端数の処理の仕方は定めがないので ±1円未満を許す
+        exact = Fraction(r[1] * r[0], (100 + r[0]) if d.get("incl", 1) else 100)
+        if abs(r[2] - exact) >= 1:
+            raise ReceiptError(f"rates[{i}] の消費税額等 {r[2]:,} が、{r[0]}％の合計 {r[1]:,} から計算した額（約 {float(exact):,.0f}）と合いません")
     if sum(r[1] for r in rates) != d["total"]:
         raise ReceiptError(f"rates の合計 {sum(r[1] for r in rates):,} が total {d['total']:,} と合いません")
     for i, it in enumerate(d.get("items") or []):
@@ -96,7 +106,7 @@ def dumps(d: dict) -> str:
 def make(iss: str, no: str, date: str, rates: list, *, kind: str = "領収書", reg: str | None = None,
          to: str | None = None, ref: str | None = None, incl: int = 1, items: list | None = None,
          max_bytes: int = MAX_BYTES) -> dict:
-    """QR の中身を作る。rates は [[税率, 合計, 消費税額], ...]。明細が max_bytes を超えたら後ろから省く。"""
+    """QR の中身を作る。rates は [[税率, 合計, 消費税額等], ...]。明細が max_bytes を超えたら後ろから省く。"""
     d = {"v": FORMAT, "kind": kind, "iss": iss}
     if reg:
         d["reg"] = reg
@@ -128,21 +138,30 @@ def parse(text: str) -> dict:
 def summarize(receipts: list[dict]) -> dict:
     """受け取った書類（QR の中身）を、税率ごと・登録番号の有無ごとに合計する。
 
-    同じ発行者・同じ番号の書類は1回だけ数える。領収書の ref が、一緒に読んだ請求書の番号と同じなら、
-    領収書は数えない（請求書と同じ取引の入金。二重に仕入れにしない）。
+    同じ書類（発行者〔登録番号があればそれ〕・番号・日付・合計・種類が同じ）は1回だけ数える。
+    請求書でない書類の ref が、一緒に読んだ請求書（kind に「請求」を含む）の番号と同じなら数えない
+    （請求書と同じ取引の入金。二重に仕入れにしない）。
+    限界: 前に読んだ請求書との突き合わせ・ref の無い領収書とレシートの重なりは見ない。
+    「登録番号あり」は形だけの判定で、公表サイトでの確認・登録日との前後は見ていない（仕入税額控除の可否は別に確かめる）。
     返す値: {"count", "skipped": [理由], "rates": {税率: {"invoice": {total, tax}, "non_invoice": {total, tax}}}, "incl"}
     税込と税抜が混ざっていたら止める（どちらかにそろえて読み直す）。"""
     out = {"count": 0, "skipped": [], "rates": {}, "incl": None}
     seen = set()
-    invoices = {(r["iss"], r["no"]) for r in receipts if r.get("kind") == "請求書"}
+    def who(r):
+        return r.get("reg") or r["iss"]
+
+    def is_invoice(r):
+        return "請求" in str(r.get("kind") or "")
+
+    invoices = {(who(r), r["no"]) for r in receipts if is_invoice(r)}
     acc = defaultdict(lambda: {"invoice": {"total": 0, "tax": 0}, "non_invoice": {"total": 0, "tax": 0}})
     for r in receipts:
-        key = (r["iss"], r["no"], r.get("kind"))
+        key = (who(r), r["no"], str(r.get("kind") or ""), r["date"], r["total"])
         if key in seen:
             out["skipped"].append(f"{r['iss']} {r['no']}: 同じ書類を2回読みました")
             continue
         seen.add(key)
-        if r.get("ref") and (r["iss"], r["ref"]) in invoices:
+        if not is_invoice(r) and r.get("ref") and (who(r), r["ref"]) in invoices:
             out["skipped"].append(f"{r['iss']} {r['no']}: 請求書 {r['ref']} の入金の領収書なので数えません")
             continue
         incl = r.get("incl", 1)

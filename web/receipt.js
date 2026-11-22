@@ -14,7 +14,7 @@ function el(tag, attrs, ...kids) {
 }
 
 // ---- 1 作る ----
-$("m-date").value = new Date().toISOString().slice(0, 10);
+{ const n = new Date(); $("m-date").value = new Date(n.getTime() - n.getTimezoneOffset() * 60000).toISOString().slice(0, 10); }   // 端末の地方時の今日
 $("m-make").addEventListener("click", () => {
   const rates = [];
   for (const r of [10, 8]) {
@@ -31,29 +31,40 @@ $("m-make").addEventListener("click", () => {
   d.total = rates.reduce((a, r) => a + r[1], 0);
   d.incl = 1;
   d.rates = rates;
+  const naiyo = $("m-naiyo").value.trim();
+  // 取引の内容（法第57条の4第1項第3号）。軽減税率の対象はその旨を書く
+  d.items = rates.map(([r, t]) => [d.date, r === 8 ? `${naiyo}（軽減税率対象）` : naiyo, t, r]);
   let err;
-  try { validate(d); } catch (e) { err = e.message; }
+  if (!naiyo) err = "取引の内容（品名・但し書き）を書いてください";
+  else if (d.kind === "請求書" && !to) err = "請求書は宛名を書いてください（法第57条の4第1項第6号）";
+  if (!err) try { validate(d); } catch (e) { err = e.message; }
   if (err) { alert(err); return; }
   const text = JSON.stringify(d);
+  if (new TextEncoder().encode(text).length > 330) { alert("中身が長すぎて QR が細かくなります。発行者名・宛名・内容を短くしてください"); return; }
   const qr = qrcode(0, "M");
   qr.addData(text);
   qr.make();
   $("m-qr").innerHTML = qr.createSvgTag({ cellSize: 4, margin: 4, scalable: true });
   const lines = [`${d.kind}　${d.iss}`, reg ? `登録番号 ${reg}` : "（適格請求書発行事業者の登録番号なし）", `No. ${d.no}　${d.date}`];
   if (to) lines.push(`${to} 様`);
-  for (const [r, t, tax] of rates) lines.push(`${r === 8 ? "8％対象（軽減税率）" : "10％対象"} ${yen(t)}円（うち消費税 ${yen(tax)}円）`);
+  lines.push(`内容：${naiyo}`);
+  for (const [r, t, tax] of rates) lines.push(`${r === 8 ? "8％対象（軽減税率）" : "10％対象"} ${yen(t)}円（うち消費税等 ${yen(tax)}円）`);
   lines.push(`合計 ${yen(d.total)}円（税込）`);
   $("m-text").replaceChildren(...lines.map((s) => el("div", {}, s)));
   $("m-out").hidden = false;
 });
-$("m-print").addEventListener("click", () => window.print());
+$("m-print").addEventListener("click", () => {   // 作った書類だけを刷る
+  document.body.classList.add("printing-receipt");
+  window.print();
+  document.body.classList.remove("printing-receipt");
+});
 
 // ---- 形の確かめ（receipt.py の validate と同じ） ----
 function validate(d) {
-  const dateRe = /^(19|20)\d{2}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+  const dateRe = /^(19|20)[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$/;
   if (!d || d.v !== FORMAT) throw new Error(`${FORMAT} の QR ではありません`);
   for (const k of ["iss", "no"]) if (typeof d[k] !== "string" || !d[k].trim()) throw new Error(`${k} がありません`);
-  if ("reg" in d && !/^T\d{13}$/.test(String(d.reg))) throw new Error(`登録番号は T＋13桁です: ${d.reg}`);
+  if ("reg" in d && !/^T[0-9]{13}$/.test(String(d.reg))) throw new Error(`登録番号は T＋13桁です: ${d.reg}`);
   if (!dateRe.test(d.date || "")) throw new Error(`日付は YYYY-MM-DD です: ${d.date}`);
   if (!Number.isInteger(d.total)) throw new Error("total がありません");
   if (![0, 1, undefined].includes(d.incl)) throw new Error("incl は 1（税込）か 0（税抜）です");
@@ -63,6 +74,15 @@ function validate(d) {
     if (!(Array.isArray(r) && r.length === 3 && [8, 10].includes(r[0]) && Number.isInteger(r[1]) && Number.isInteger(r[2]))) throw new Error(`rates の形が違います: ${JSON.stringify(r)}`);
     if (seen.has(r[0])) throw new Error(`rates に税率 ${r[0]}% が2回あります`);
     seen.add(r[0]);
+    if (r[1] < 0 || r[2] < 0) throw new Error("マイナスの金額（返還インボイス）は対象外です");
+    const den = (d.incl ?? 1) ? 100 + r[0] : 100;   // 税率ごとに1回計算した額から ±1円未満（端数処理は自由。令70条の10）
+    if (Math.abs(r[2] * den - r[1] * r[0]) >= den) throw new Error(`消費税額等 ${r[2]} が ${r[0]}％の合計 ${r[1]} から計算した額と合いません`);
+  }
+  for (const it of d.items || []) {
+    if (!(Array.isArray(it) && (it.length === 3 || it.length === 4))) throw new Error(`items の形が違います: ${JSON.stringify(it)}`);
+    if (it[0] !== "" && !dateRe.test(String(it[0]))) throw new Error(`items の取引日は YYYY-MM-DD です: ${it[0]}`);
+    if (it[2] !== null && !Number.isInteger(it[2])) throw new Error(`items の金額は整数です: ${it[2]}`);
+    if (it.length === 4 && ![8, 10].includes(it[3])) throw new Error(`items の税率は 8 か 10 です: ${it[3]}`);
   }
   if (d.rates.reduce((a, r) => a + r[1], 0) !== d.total) throw new Error("rates の合計が total と合いません");
   return d;
@@ -99,7 +119,7 @@ $("r-camera").addEventListener("click", async () => {
       try { (await detect(v)).forEach(addText); } catch (e) { $("r-msg").textContent = e.message; return stop(); }
       setTimeout(tick, 400);
     };
-    const stop = () => { v.hidden = true; v.srcObject.getTracks().forEach((t) => t.stop()); };
+    const stop = () => { v.hidden = true; v.srcObject.getTracks().forEach((t) => t.stop()); $("r-msg").textContent = "カメラを止めました"; };
     v.onclick = stop;
     $("r-msg").textContent = "読んでいます（映像を押すと止まります）";
     tick();
@@ -110,12 +130,14 @@ $("r-camera").addEventListener("click", async () => {
 function summarize(rs) {
   const out = { count: 0, skipped: [], rates: {}, incl: null };
   const seen = new Set();
-  const invoices = new Set(rs.filter((r) => r.kind === "請求書").map((r) => `${r.iss}\u0000${r.no}`));
+  const who = (r) => r.reg || r.iss;
+  const isInvoice = (r) => String(r.kind ?? "").includes("請求");
+  const invoices = new Set(rs.filter(isInvoice).map((r) => `${who(r)}\u0000${r.no}`));
   for (const r of rs) {
-    const key = `${r.iss}\u0000${r.no}\u0000${r.kind}`;
+    const key = [who(r), r.no, String(r.kind ?? ""), r.date, r.total].join("\u0000");
     if (seen.has(key)) { out.skipped.push(`${r.iss} ${r.no}: 同じ書類を2回読みました`); continue; }
     seen.add(key);
-    if (r.ref && invoices.has(`${r.iss}\u0000${r.ref}`)) { out.skipped.push(`${r.iss} ${r.no}: 請求書 ${r.ref} の入金の領収書なので数えません`); continue; }
+    if (!isInvoice(r) && r.ref && invoices.has(`${who(r)}\u0000${r.ref}`)) { out.skipped.push(`${r.iss} ${r.no}: 請求書 ${r.ref} の入金の領収書なので数えません`); continue; }
     const incl = r.incl ?? 1;
     if (out.incl === null) out.incl = incl;
     else if (out.incl !== incl) throw new Error("税込（incl 1）と税抜（incl 0）の書類が混ざっています");
@@ -137,7 +159,7 @@ $("r-sum").addEventListener("click", () => {
     try { rs.push(validate(JSON.parse(line))); } catch (e) { bad.push(`${line.slice(0, 30)}…: ${e.message}`); }
   }
   let s;
-  try { s = summarize(rs); } catch (e) { $("r-msg").textContent = e.message; return; }
+  try { s = summarize(rs); } catch (e) { $("r-msg").replaceChildren(el("div", {}, e.message), ...bad.map((x) => el("div", {}, `読めなかった: ${x}`))); return; }
   last = { receipts: rs, summary: s };
   $("r-msg").replaceChildren(el("div", {}, `${s.count}枚を集計しました。`), ...s.skipped.map((x) => el("div", {}, `数えなかった: ${x}`)), ...bad.map((x) => el("div", {}, `読めなかった: ${x}`)));
   $("r-table").tBodies[0].replaceChildren(...rs.map((r) => el("tr", {}, el("td", {}, r.iss), el("td", {}, r.kind || ""), el("td", {}, r.no), el("td", {}, r.date), el("td", {}, r.reg || "なし"), el("td", { class: "num" }, yen(r.total)))));
@@ -148,4 +170,5 @@ $("r-sum").addEventListener("click", () => {
 $("r-save").addEventListener("click", () => {
   const a = el("a", { href: URL.createObjectURL(new Blob([JSON.stringify(last, null, 1)], { type: "application/json" })), download: "レシート集計.json" });
   a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 });

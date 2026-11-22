@@ -23,11 +23,12 @@
       <label>登録番号（T＋13桁。無ければ空欄） <input id="m-reg" value="T1234567890123" pattern="T\d{13}"></label>
       <label>番号 <input id="m-no" value="R-0001"></label>
       <label>日付 <input id="m-date" type="date"></label>
-      <label>宛名（レシートは空欄でよい） <input id="m-to"></label>
+      <label>宛名（請求書は必ず。小売・飲食などのレシートは空欄でよい） <input id="m-to"></label>
+      <label>取引の内容（品名・但し書き） <input id="m-naiyo" value="日用品"></label>
       <label>10％の金額（税込） <input id="m-10" type="number" min="0" step="1" value="2200"></label>
       <label>8％（軽減税率）の金額（税込） <input id="m-8" type="number" min="0" step="1" value="1080"></label>
     </div>
-    <p class="note">消費税額は税率ごとの合計から1回だけ計算し、1円未満は切り捨てます（消費税法施行令第70条の10。切り上げ・四捨五入を使っているお店は、印字の額と合わせて直してください）。</p>
+    <p class="note">消費税額等は税率ごとの合計から1回だけ計算し（消費税法第57条の4第1項第5号・施行令第70条の10）、1円未満は切り捨てます（端数の処理の仕方は決まっていません。切り上げ・四捨五入を使っているお店は印字の額と合わせてください）。QR は書類の補助で、書類として有効なのは印字です。品目が多い書類は、この画面ではなくお店のレジ・請求書ソフトで作ってください。</p>
     <button type="button" id="m-make">QR 付きの書類を作る</button>
     <div id="m-out" class="paper" hidden>
       <div id="m-text"></div>
@@ -46,8 +47,9 @@
     <video id="r-video" playsinline muted hidden></video>
     <textarea id="r-paste" rows="4" placeholder='{"v":"opentax-receipt/1",…} を1行に1枚'></textarea>
     <button type="button" id="r-sum">集計する</button>
+    <p class="note">「登録番号あり」は QR に T＋13桁があるというだけで、公表サイトでの確認や登録日の前後は見ていません。前に読んだ請求書との重なり・番号の無いレシートと領収書の重なりも見ません。</p>
     <div id="r-msg" role="status"></div>
-    <table id="r-table" hidden><thead><tr><th>発行者</th><th>種類</th><th>番号</th><th>日付</th><th>登録番号</th><th>税込合計</th></tr></thead><tbody></tbody></table>
+    <table id="r-table" hidden><thead><tr><th>発行者</th><th>種類</th><th>番号</th><th>日付</th><th>登録番号</th><th>合計</th></tr></thead><tbody></tbody></table>
     <table id="r-total" hidden><thead><tr><th>税率</th><th>登録番号あり 合計</th><th>同 消費税額</th><th>登録番号なし 合計</th><th>同 消費税額</th></tr></thead><tbody></tbody></table>
     <button type="button" id="r-save" hidden>集計を JSON で保存</button>
   </section>

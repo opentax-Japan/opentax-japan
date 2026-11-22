@@ -45,6 +45,27 @@ class TestReceipt(unittest.TestCase):
         self.assertEqual(s["rates"][8]["invoice"], {"total": 1080, "tax": 80})
         self.assertEqual(s["rates"][8]["non_invoice"], {"total": 540, "tax": 40})
 
+    def test_same_number_other_day_is_counted(self):
+        """番号が同じでも日付・金額が違えば別の書類（レジの番号は日ごとに振り直すことがある）。"""
+        a = rc.make("架空商店", "R-0001", "2026-11-22", [[10, 1100, 100]], kind="レシート", reg=REG)
+        b = rc.make("架空商店", "R-0001", "2026-11-23", [[10, 2200, 200]], kind="レシート", reg=REG)
+        self.assertEqual(rc.summarize([a, b])["count"], 2)
+
+    def test_invoice_kind_variants_and_self_ref(self):
+        inv = rc.make("架空事務所", "GK2", "2026-11-20", [[10, 11000, 1000]], kind="御請求書", reg=REG, to="架空商事", ref="GK2")
+        paid = rc.make("架空事務所", "GK2", "2026-11-22", [[10, 11000, 1000]], kind="領収書", reg=REG, ref="GK2")
+        s = rc.summarize([inv, paid])
+        self.assertEqual(s["count"], 1)   # 請求書は ref があっても数え、領収書だけ外す
+        self.assertEqual(s["rates"][10]["invoice"]["total"], 11000)
+
+    def test_tax_and_negative_checks(self):
+        with self.assertRaises(rc.ReceiptError):
+            rc.make("架空商店", "1", "2026-11-22", [[10, 1100, 999]])
+        with self.assertRaises(rc.ReceiptError):
+            rc.make("架空商店", "1", "2026-11-22", [[10, -1100, -100]])
+        rc.make("架空商店", "1", "2026-11-22", [[10, 1000, 100]], incl=0)   # 税抜の合計から 10%
+        rc.make("架空商店", "1", "2026-11-22", [[10, 1099, 100]])          # 99.9 の切り上げ（端数処理は自由）
+
     def test_mixed_incl_stops(self):
         a = rc.make("架空商店", "1", "2026-11-22", [[10, 1100, 100]])
         b = rc.make("架空商店", "2", "2026-11-22", [[10, 1000, 100]], incl=0)
