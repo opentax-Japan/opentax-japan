@@ -1,0 +1,136 @@
+{
+  "note": "架空の法人（輸出が多く、期中に機械を買った一般課税・全額控除の法人）。控除不足還付税額があるので「消費税の還付申告に関する明細書（法人用）」（SHC015）を付ける見本。会社名・住所・取引先・番号はすべて架空",
+  "company": {
+    "name": "オープン輸出株式会社",
+    "name_kana": "オープンユシュツカブシキガイシャ",
+    "address": "東京都千代田区架空町1-2-3",
+    "tax_office": "麹町",
+    "user_id": "0000000000000000",
+    "phone": "03-0000-0000",
+    "representative": "架空 太郎",
+    "representative_kana": "カクウ タロウ"
+  },
+  "period": {
+    "start": "2025-04-01",
+    "end": "2026-03-31"
+  },
+  "sales": {
+    "standard": 110000000,
+    "exports": 300000000
+  },
+  "purchases": {
+    "standard": 418000000
+  },
+  "base_period_sales": 350000000,
+  "refund_account": {
+    "bank": "架空",
+    "bank_kind": "銀行",
+    "branch": "本町",
+    "branch_kind": "支店",
+    "type": "普通",
+    "number": "1234567"
+  },
+  "refund_statement": {
+    "accounting": "tax_excluded",
+    "reasons": {
+      "exports": true,
+      "capital_investment": true
+    },
+    "sales": [
+      {
+        "kind": "機械用部品",
+        "continuous": true,
+        "amount": 60000000,
+        "name": "架空商事株式会社",
+        "address": "大阪府大阪市架空区1-1"
+      },
+      {
+        "kind": "事務所貸付け",
+        "continuous": true,
+        "amount": 1200000,
+        "name": "架空サービス株式会社",
+        "address": "東京都千代田区架空町1-2-3"
+      },
+      {
+        "kind": "加工機械",
+        "date": "2025-09-15",
+        "amount": 38800000,
+        "name": "架空工業株式会社",
+        "address": "愛知県名古屋市架空区2-2"
+      },
+      {
+        "kind": "部品",
+        "date": "2026-01-20",
+        "amount": 800000,
+        "name": "架空販売株式会社",
+        "address": "福岡県福岡市架空区3-3"
+      }
+    ],
+    "exports": [
+      {
+        "name": "Fictional Trading Inc.",
+        "address": "1 Example St, Los Angeles, CA, U.S.A.",
+        "amount": 180000000,
+        "goods": "機械用部品",
+        "customs": "横浜"
+      },
+      {
+        "name": "Example Machinery Ltd.",
+        "address": "2 Sample Rd, Singapore",
+        "amount": 120000000,
+        "goods": "加工機械",
+        "customs": "東京"
+      }
+    ],
+    "export_bank": {
+      "bank": "架空",
+      "bank_kind": "銀行",
+      "branch": "本町",
+      "branch_kind": "支店",
+      "type": "当座",
+      "number": "7654321"
+    },
+    "customs_broker": {
+      "name": "架空海運株式会社",
+      "address": "神奈川県横浜市架空区4-4"
+    },
+    "purchases": {
+      "goods": {
+        "amount": 300000000
+      },
+      "sga": {
+        "amount": 50000000,
+        "non_taxable": 30000000
+      }
+    },
+    "assets": {
+      "fixed": {
+        "amount": 60000000
+      }
+    },
+    "inventory": [
+      {
+        "kind": "製品原料",
+        "continuous": true,
+        "amount": 250000000,
+        "registration_number": "T1234567890123"
+      },
+      {
+        "kind": "加工委託",
+        "continuous": true,
+        "amount": 50000000,
+        "name": "架空精機株式会社",
+        "address": "埼玉県架空市5-5"
+      }
+    ],
+    "fixed_assets": [
+      {
+        "kind": "機械装置",
+        "date": "2025-11-10",
+        "amount": 60000000,
+        "registration_number": "T9876543210987"
+      }
+    ],
+    "special_circumstances": "期中に製造用の機械装置を取得し、輸出売上げの割合も高かった。"
+  }
+}

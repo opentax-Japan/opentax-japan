@@ -27,7 +27,8 @@ UCHIWAKE_TITLES = {"HOI010": "預貯金等の内訳書", "HOI020": "受取手形
                    "HOI110": "借入金及び支払利子の内訳書", "HOI120": "土地の売上高等の内訳書", "HOI130": "売上高等の事業所別内訳書",
                    "HOI141": "役員給与等の内訳書・人件費の内訳書",
                    "HOI150": "地代家賃等の内訳書・工業所有権等の使用料の内訳書", "HOI160": "雑益、雑損失等の内訳書"}
-SHOHI_TITLES = {"SHA010": "申告書 第一表", "SHB017": "付表1-3（税率別消費税額計算表）", "SHB033": "付表2-3（課税売上割合・控除対象仕入税額等の計算表）"}
+SHOHI_TITLES = {"SHA010": "申告書 第一表", "SHB017": "付表1-3（税率別消費税額計算表）", "SHB033": "付表2-3（課税売上割合・控除対象仕入税額等の計算表）",
+                "SHC015": "消費税の還付申告に関する明細書（法人用）"}
 SHOHI_SIMPLIFIED_TITLES = {"SHA020": "申告書（簡易課税用） 第一表・第二表",
                            "SHB047": "付表4-3（税率別消費税額計算表 兼 地方消費税の課税標準となる消費税額計算表）",
                            "SHB067": "付表5-3（控除対象仕入税額等の計算表）"}
@@ -94,6 +95,57 @@ def _blocks(blocks: list[dict]) -> str:
                           [[r["line"], r["label"], *[_cell(r["cells"].get(c)) for c in b["columns"]]] for r in rows],
                           amount_cols=set(range(2, 2 + len(b["columns"])))))
     return "".join(out) or "<p class='note'>金額のある欄はありません</p>"
+
+
+def _refund_statement(v: dict) -> str:
+    """消費税の還付申告に関する明細書（法人用）（SHC015）の表。欄の名前は帳票フィールド仕様書(消費-申告)Ver2x の SHC015。金額は千円。"""
+    yn = {"1": "該当", "2": "非該当"}
+    acc = {"1": "税込", "2": "税抜"}
+    from .shohi.refund_statement import BANK_KINDS, BRANCH_KINDS, DEPOSIT_TYPES
+    bank_kind, branch_kind, deposit = ({c: k for k, c in t.items()} for t in (BANK_KINDS, BRANCH_KINDS, DEPOSIT_TYPES))
+    rows = lambda tags: list(zip(*[v.get(t) or [] for t in tags])) if v.get(tags[0]) else []  # noqa: E731
+    wa = lambda d: "" if d is None else f"{d.year}-{d.month:02d}-{d.day:02d}"  # noqa: E731
+    out = ["<h4>1 還付申告となった主な理由</h4>",
+           _table(["理由", "該当"], [["輸出等の免税取引の割合が高い", yn.get(v.get("CIB00010"), "")],
+                                     ["設備投資（高額な固定資産の購入等）", yn.get(v.get("CIB00020"), "")],
+                                     ["その他", yn.get(v.get("CIB00040"), "") + (f"（{v['CIB00050']}）" if v.get("CIB00050") else "")]])]
+    out.append("<h4>2 課税売上げ等に係る事項</h4>")
+    r = rows(("CIC00040", "CIC00050", "CIC00060", "CIC00070", "CIC00080", "CIC00090"))
+    if r:
+        out.append(f"<p class='meta'>(1) 主な課税資産の譲渡等（経理方式 {acc.get(v.get('CIC00020'), '')}・千円）</p>")
+        out.append(_table(["資産の種類等", "譲渡年月日等", "※", "取引金額等", "取引先の氏名（名称）", "取引先の住所（所在地）"],
+                          [[k, wa(d), c or "", a, n, ad] for k, d, c, a, n, ad in r], {3}))
+    r = rows(("CIC00120", "CIC00130", "CIC00140", "CIC00150", "CIC00160"))
+    if r:
+        out.append("<p class='meta'>(2) 主な輸出取引等の明細（千円）</p>")
+        out.append(_table(["取引先の氏名（名称）", "取引先の住所（所在地）", "取引金額", "主な取引商品等", "所轄税関（支署）名"],
+                          [list(x) for x in r], {2}))
+    if v.get("CIC00190") or v.get("CIC00260"):
+        out.append(_table(["輸出取引等に利用する", "内容"],
+                          [["主な金融機関", " ".join(str(x) for x in (v.get("CIC00190"), bank_kind.get(v.get("CIC00200")), v.get("CIC00210"),
+                                                                     branch_kind.get(v.get("CIC00220")), deposit.get(v.get("CIC00230")),
+                                                                     v.get("CIC00240")) if x)],
+                           ["主な通関業者", " ".join(str(x) for x in (v.get("CIC00260"), v.get("CIC00270")) if x)]]))
+    out.append("<h4>3 課税仕入れに係る事項</h4>")
+    lines = [("① 商品仕入高等", "CID00050"), ("② 販売費・一般管理費", "CID00090"), ("③ 営業外費用", "CID00130"), ("④ その他", "CID00170"),
+             ("⑤ 小計", "CID00210"), ("⑥ 固定資産", "CID00270"), ("⑦ 繰延資産", "CID00310"), ("⑧ その他", "CID00350"), ("⑨ 小計", "CID00390")]
+    tag = lambda t, n: f"CID{int(t[3:]) + n:05d}"  # noqa: E731
+    body = [[label, *[v.get(tag(t, n)) or None for n in (0, 10, 20)]] for label, t in lines if any(v.get(tag(t, n)) for n in (0, 10, 20))]
+    body.append(["⑩ 課税仕入れ等の税額の合計額", "", "", v.get("CID00420")])
+    out.append(f"<p class='meta'>(1) 仕入金額等の明細（決算額 {acc.get(v.get('CID00020'), '')}・資産の取得価額 {acc.get(v.get('CID00240'), '')}・千円）</p>")
+    out.append(_table(["区分", "イ 決算額・資産の取得価額", "ロ イのうち課税仕入れにならないもの", "（イ－ロ）課税仕入高"], body, {1, 2, 3}))
+    r = rows(("CID00460", "CID00470", "CID00480", "CID00490", "CID00495", "CID00500", "CID00510"))
+    if r:
+        out.append(f"<p class='meta'>(2) 主な棚卸資産・原材料等の取得（経理方式 {acc.get(v.get('CID00440'), '')}・千円）</p>")
+        out.append(_table(["資産の種類等", "取得年月日等", "※", "取引金額等", "取引先の登録番号", "取引先の氏名（名称）", "取引先の住所（所在地）"],
+                          [[k, wa(d), c or "", a, f"T{no}" if no else "", n or "", ad or ""] for k, d, c, a, no, n, ad in r], {3}))
+    r = rows(("CID00550", "CID00560", "CID00570", "CID00575", "CID00580", "CID00590"))
+    if r:
+        out.append(f"<p class='meta'>(3) 主な固定資産等の取得（経理方式 {acc.get(v.get('CID00530'), '')}・千円）</p>")
+        out.append(_table(["資産の種類等", "取得年月日等", "取引金額等", "取引先の登録番号", "取引先の氏名（名称）", "取引先の住所（所在地）"],
+                          [[k, wa(d), a, f"T{no}" if no else "", n or "", ad or ""] for k, d, a, no, n, ad in r], {2}))
+    out.append("<h4>4 当課税期間中の特殊事情</h4>" + f"<p>{_e(v.get('CIE00000') or '')}</p>")
+    return "".join(out)
 
 
 def _form(title: str, sub: str, body: str, anchor: str = "") -> str:
@@ -427,8 +479,9 @@ def build(calculated: dict, attachments: dict | None = None, shohi: dict | None 
             if kind == "phone":
                 return sh_phone[int(name) - 1] if len(sh_phone) == 3 else None
             return None
-        chapters["shohi"] = "".join(on_paper(fid, titles[fid], paper_vals[fid], _blocks(form_view(catalog[fid], vals[fid], {})),
-                                             f"課税期間 {sp['start']} 〜 {sp['end']}", sp_span, sh_source) for fid in titles)
+        chapters["shohi"] = "".join(on_paper(fid, titles[fid], paper_vals[fid],
+                                             _refund_statement(vals[fid]) if fid == "SHC015" else _blocks(form_view(catalog[fid], vals[fid], {})),
+                                             f"課税期間 {sp['start']} 〜 {sp['end']}", sp_span, sh_source) for fid in titles if fid in vals)
         if shohi.get("warnings"):
             chapters["shohi"] = "".join(f"<div class='warn'>{_e(w)}</div>" for w in shohi["warnings"]) + chapters["shohi"]
     if "HOK010" in forms:

@@ -4389,6 +4389,19 @@
       "field_spec_sheet": "SHB033"
     },
     {
+      "form_id": "SHC015",
+      "label": "消費税の還付申告に関する明細書（法人用）",
+      "mvp": false,
+      "stage": "shohi",
+      "xsd": "19XMLスキーマ/shohi/SHC015-002.xsd",
+      "version": "2.0",
+      "xsd_documentation_date": "2023-06-26",
+      "group": "SHC015-2-0group",
+      "xsd_sha256": "da1f53925fbfaa1a4c205290297c3b46ee5dffec2682410e25eb98e528c52a6c",
+      "field_spec_workbook": "11XML構造設計書等【消費税】/帳票フィールド仕様書(消費-申告)Ver2x.xlsx",
+      "field_spec_sheet": "SHC015"
+    },
+    {
       "form_id": "SOZ074",
       "label": "税務代理権限証書（令和6年4月1日以降提出分）",
       "mvp": false,

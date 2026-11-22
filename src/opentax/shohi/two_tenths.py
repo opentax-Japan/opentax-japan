@@ -83,7 +83,10 @@ def calculate(raw: dict, rules: dict | None = None) -> dict:
           "20": f1["18"] - f1["17"], "23": f1["18"] - f1["17"]}
     if f1["26"] < 0 and not d.get("refund_account"):
         warnings.append(f"還付（{-f1['26']:,}円）を受け取る口座（refund_account）が入力にありません")
-    return {"method": "two_tenths", "input": d, "fuhyo_6": t6, "form_1": f1, "form_2": f2, "warnings": warnings}
+    c = {"method": "two_tenths", "input": d, "fuhyo_6": t6, "form_1": f1, "form_2": f2, "warnings": warnings}
+    from .refund_statement import check as check_refund_statement
+    warnings.extend(check_refund_statement(c))
+    return c
 
 
 __all__ = ["calculate", "ShohiInputError"]

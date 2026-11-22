@@ -29,6 +29,7 @@
   interim: {consumption, local}（中間申告した消費税額・地方消費税額。納付した額ではなく申告した額）
   base_period_sales（基準期間の課税売上高。円）
   refund_account（還付を受ける口座。法人税の入力と同じ形）
+  refund_statement（消費税の還付申告に関する明細書（法人用）の入力。形は refund_statement.py の先頭）
   method: "general"（一般課税。省略時）・"simplified"（簡易課税）・"two_tenths"（2割特例）
 """
 
@@ -84,7 +85,7 @@ def _yen(v, where: str) -> int:
 PURCHASE_KEYS = ("purchases", "purchase_returns", "purchase_tax", "non_invoice_purchases")
 KNOWN = {"method", "business", "company", "period", "sales", "sales_invoice_tax", "sales_returns", "sales_returns_invoice_tax",
          *PURCHASE_KEYS, "purchase_use", "deduction", "specific_purchases", "bad_debts", "interim", "base_period_sales",
-         "refund_account", "filing", "note", "non_invoice_max_per_supplier", "two_tenths_checks"}
+         "refund_account", "refund_statement", "filing", "note", "non_invoice_max_per_supplier", "two_tenths_checks"}
 OUT_OF_SCOPE = {"import_tax": "課税貨物（輸入）に係る消費税額", "old_rates": "旧税率（3％・4％・6.3％）の取引",
                 "adjustments": "調整対象固定資産・居住用賃貸建物などの調整", "bad_debt_recovery": "貸倒回収"}
 METHODS = ("general", "simplified", "two_tenths")
@@ -197,6 +198,8 @@ def validate(raw: dict) -> dict:
     d["interim"] = {k: _yen(i.get(k), f"interim.{k}") for k in ("consumption", "local")}
     d["base_period_sales"] = _yen(raw.get("base_period_sales"), "base_period_sales")
     d["filing"] = raw.get("filing") or {}
+    from .refund_statement import validate as validate_refund_statement
+    d["refund_statement"] = validate_refund_statement(raw.get("refund_statement"))
     return d
 
 
@@ -412,6 +415,9 @@ def calculate(raw: dict, rules: dict | None = None) -> dict:
 
     if f1["26"] < 0 and not d.get("refund_account"):
         warnings.append(f"還付（{-f1['26']:,}円）を受け取る口座（refund_account）が入力にありません")
-    return {"method": "general", "input": d, "fuhyo_1_3": t1, "fuhyo_2_3": t2, "form_1": f1, "form_2": f2, "ratio": ratio,
-            "months": months, "deduction": deduction, "sales_accumulation": d["sales_invoice_tax"] is not None,
-            "warnings": warnings}
+    c = {"method": "general", "input": d, "fuhyo_1_3": t1, "fuhyo_2_3": t2, "form_1": f1, "form_2": f2, "ratio": ratio,
+         "months": months, "deduction": deduction, "sales_accumulation": d["sales_invoice_tax"] is not None,
+         "warnings": warnings}
+    from .refund_statement import check as check_refund_statement
+    warnings.extend(check_refund_statement(c))
+    return c
