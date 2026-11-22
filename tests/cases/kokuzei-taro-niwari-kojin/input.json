@@ -1,0 +1,18 @@
+{
+  "note": "国税庁「２割特例用 消費税及び地方消費税の確定申告の手引き（個人事業者・法人共通）」4〜7ページの設例（個人事業者 国税太郎）の金額を、個人事業者の入力（taxpayer）にしたもの。tests/cases/kokuzei-taro-niwari は同じ金額の12月決算法人。屋号はなし。納税地・利用者識別番号・電話番号は架空。https://www.nta.go.jp/publication/pamph/pdf/0023008-043.pdf",
+  "method": "two_tenths",
+  "taxpayer": {
+    "name": "国税 太郎",
+    "name_kana": "コクゼイ タロウ",
+    "address": "東京都千代田区霞が関3-1-1",
+    "tax_office": "麹町",
+    "user_id": "0000000000000000",
+    "phone": "03-0000-0000"
+  },
+  "period": {"start": "2026-01-01", "end": "2026-12-31"},
+  "sales": {"standard": 6609330},
+  "sales_returns": {"standard": 192900},
+  "base_period_sales": 8321760,
+  "two_tenths_checks": {"specified_period_over": false, "inheritance": false, "adjustment_assets": false,
+                        "gold_bullion": false, "shortened_period": false, "foreign_no_pe": false}
+}

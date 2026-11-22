@@ -25,6 +25,8 @@ _DATE_PARTS = ("era", "yy", "mm", "dd")
 # e-Taxソフトに組み込めない文字（丸付き文字・かっこ付き文字など）
 _FORBIDDEN_RANGES = [(0x2460, 0x24FF), (0x2776, 0x2793), (0x3200, 0x32FF), (0x3300, 0x33FF)]
 
+NO_IDREF = "-"   # IDREF の欄を出さないときの値（帳票の値に書く）
+
 
 class XtxError(Exception):
     """申告データを組み立てられないとき。"""
@@ -113,7 +115,15 @@ class _Emitter:
             keep_empty: bool = False) -> None:
         kind = node["kind"]
         if kind == "idref":
-            target = next((t for t in node.get("idref_options", [node["idref"]]) if t in self.it_ids), None)
+            options = node.get("idref_options", [node["idref"]])
+            # 値が選択肢の名前なら、それを指す（個人事業者の申告書の「名称又は屋号」→ NOZEISHA_YAGO など）。NO_IDREF なら出さない。
+            # それ以外の値（IT部と同じ文字を帳票の値にも入れているもの）は今までどおり使わない
+            chosen = values.get(node["tag"])
+            if chosen == NO_IDREF:
+                return
+            if isinstance(chosen, str) and chosen in options:
+                options = [chosen]
+            target = next((t for t in options if t in self.it_ids), None)
             if target:
                 ET.SubElement(parent, _q(node, self.form_ns), {"IDREF": target})
             return

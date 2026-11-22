@@ -169,6 +169,9 @@ opentax collect <フォルダ> --task 法人|個人|相続|宿泊税|事業所�
 - 消費税（2割特例・法人）: 付表6 と申告書（一般用）の .xtx（入力に `"method": "two_tenths"`。令和8年9月30日を含む課税期間まで）
 - 消費税（簡易課税・法人）: 申告書（簡易課税用）第一表・第二表・付表4-3・付表5-3 の .xtx（入力に `"method": "simplified"` と事業区分ごとの売上げ）。
   原則計算・75%以上の特例計算から有利なものを選びます。国税庁の「申告書（簡易課税用）の書き方」の設例と数字が一致します
+- 消費税（個人事業者）: 入力の `company` の代わりに `taxpayer`（氏名・屋号など）を書くと、一般 RSH0010・簡易課税 RSH0030 の .xtx（令和8年分・令和7年分以前）。
+  計算は法人と同じ（一般・簡易課税・2割特例）。国税庁「令和8年分 確定申告の手引き 個人事業者用」（一般用・簡易課税用）の設例と数字が一致します。
+  3割特例（`"method": "three_tenths"`。令和9年分・令和10年分）は計算だけ（e-Tax の様式が未公表のため .xtx は作りません）
 - 所得税（個人・令和7年分）: 申告書 第一表・第二表、青色申告決算書（一般用・不動産所得用。損益計算書・減価償却費の計算・貸借対照表）、収支内訳書（白色）、医療費控除の明細書の .xtx（`opentax kojin`。手続 RKO0010）。
   事業・不動産（残高試算表から決算書を作ります）・配当・給与・雑（公的年金等など）・一時の所得と、主な所得控除（特定親族特別控除を含む）・配当控除・復興特別所得税。
   国税庁「確定申告の手引き」の申告書の記載例・設例と数字が一致します。
@@ -255,7 +258,7 @@ opentax export-etax company.json -o out.xtx # e-Taxソフト（ダウンロー�
   #   --gaikyo 概況書.json                              法人事業概況説明書も入れる
   #   --trend 月次推移表.csv                            概況書の月別の売上・仕入を推移表から作る
 opentax local-tax company.json -o out.html  # 地方税の一覧（第六号様式・第二十号様式の欄ごとの金額。スマホで見られる HTML）
-opentax shohi shohi.json -o shohi.xtx       # 消費税（法人）の .xtx（見本: 一般 tests/cases/kokuzei-shoji-shohi/input.json・簡易 tests/cases/kasumi-shokai-kani/input.json）
+opentax shohi shohi.json -o shohi.xtx       # 消費税の .xtx（見本: 一般 tests/cases/kokuzei-shoji-shohi/input.json・簡易 tests/cases/kasumi-shokai-kani/input.json・個人 tests/cases/kokuzei-shoten-ippan-kojin/input.json）
 opentax kojin tests/cases/kokuzei-taro-kojin/input.json --business tests/cases/kokuzei-taro-kojin/business_balance.csv --real-estate tests/cases/kokuzei-taro-kojin/real_estate_balance.csv -o kojin.xtx --report 個人.html   # 所得税（個人）
 opentax souzoku tests/cases/kokuzei-taro-souzoku/input.json --report 相続.html   # 相続税（-o で .xtx。送る人の user_id が要る）
 opentax report --demo -o 一式.html         # 申告書一式（HTML 1枚）。自社の分は input.json --balance --trend --payroll --supplement --gaikyo --shohi

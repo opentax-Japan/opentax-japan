@@ -1,4 +1,4 @@
-"""消費税の一般課税（法人・確定申告）の計算。簡易課税は method: "simplified"（simplified.py）、2割特例は method: "two_tenths"（two_tenths.py）。
+"""消費税の一般課税（法人・個人事業者の確定申告）の計算。簡易課税は method: "simplified"（simplified.py）、2割特例は method: "two_tenths"（two_tenths.py）。
 
 対象: 売上税額・仕入税額の割戻し計算と積上げ計算、全額控除・個別対応方式・一括比例配分方式、特定課税仕入れ。
 帳票: 申告書（一般用）第一表・第二表、付表1-3、付表2-3。
@@ -7,6 +7,10 @@
 
 入力（JSON）:
   company: 法人税の入力と同じ形（name・address・tax_office・user_id・phone・corporate_number・representative など）
+  taxpayer: 個人事業者のときは company の代わりにこれを書く（所得税の入力 taxpayer と同じ名前:
+      name（氏名）・name_kana・trade_name（屋号）・trade_name_kana・address（納税地）・zip・phone・tax_office・user_id・
+      my_number（個人番号。書かなければ出さない）。課税期間は1月1日〜12月31日（消法19①一）。基準期間は前々年（消法2①十四）。
+      手続は一般 RSH0010・簡易課税 RSH0030（DESIGN.md §13.7）
   period: {start, end}（課税期間）
   sales: {reduced, standard}（課税売上高・税込み）、exports（免税売上高）、exempt（非課税売上高）、
          nontaxable_exports（非課税資産の輸出等の金額。省略可）
@@ -29,13 +33,22 @@
   interim: {consumption, local}（中間申告した消費税額・地方消費税額。納付した額ではなく申告した額）
   base_period_sales（基準期間の課税売上高。円）
   refund_account（還付を受ける口座。法人税の入力と同じ形）
-  method: "general"（一般課税。省略時）・"simplified"（簡易課税）・"two_tenths"（2割特例）
+  exemption_adjustment: {reduced, standard}（付表2-3 ⑯ 納税義務の免除を受けない（受ける）こととなった場合における消費税額の
+      調整額（消法36。棚卸資産の消費税額）。加算はプラス、減算はマイナス。全額控除のときだけ。
+      設例: 「令和8年分 確定申告の手引き 個人事業者用（一般用）」24ページの付表2-3 ⑯ 123,452円）
+  method: "general"（一般課税。省略時）・"simplified"（簡易課税）・"two_tenths"（2割特例）・"three_tenths"（3割特例。個人事業者だけ）
+
+経過措置（インボイス発行事業者以外からの仕入れ）のみなし仕入税額は、取引日の範囲ごとの「支払対価 × 7.8/110 × 割合」を
+足してから1円未満を切り捨てる（国税庁「令和8年分 消費税及び地方消費税の確定申告の手引き 個人事業者用（一般用）」20ページ
+の設例: (1,375,100 × 7.8/110 × 80/100) ＋ (549,900 × 7.8/110 × 70/100) ＝ 105,300円。
+https://www.nta.go.jp/publication/pamph/pdf/0026010-079_01.pdf 2026-11-22 確認）。
 """
 
 from __future__ import annotations
 
 import datetime
 import json
+import re
 from decimal import Decimal
 from fractions import Fraction
 from pathlib import Path
@@ -82,12 +95,13 @@ def _yen(v, where: str) -> int:
 
 
 PURCHASE_KEYS = ("purchases", "purchase_returns", "purchase_tax", "non_invoice_purchases")
-KNOWN = {"method", "business", "company", "period", "sales", "sales_invoice_tax", "sales_returns", "sales_returns_invoice_tax",
+KNOWN = {"method", "business", "company", "taxpayer", "exemption_adjustment", "three_tenths_checks",
+         "period", "sales", "sales_invoice_tax", "sales_returns", "sales_returns_invoice_tax",
          *PURCHASE_KEYS, "purchase_use", "deduction", "specific_purchases", "bad_debts", "interim", "base_period_sales",
          "refund_account", "filing", "note", "non_invoice_max_per_supplier", "two_tenths_checks"}
 OUT_OF_SCOPE = {"import_tax": "課税貨物（輸入）に係る消費税額", "old_rates": "旧税率（3％・4％・6.3％）の取引",
                 "adjustments": "調整対象固定資産・居住用賃貸建物などの調整", "bad_debt_recovery": "貸倒回収"}
-METHODS = ("general", "simplified", "two_tenths")
+METHODS = ("general", "simplified", "two_tenths", "three_tenths")
 DEDUCTIONS = ("individual", "lump_sum")
 
 
@@ -135,12 +149,29 @@ def validate(raw: dict) -> dict:
     unknown = set(raw) - KNOWN - set(OUT_OF_SCOPE)
     if unknown:
         raise ShohiInputError(f"知らない項目キーです: {sorted(unknown)}")
-    if "company" not in raw or "period" not in raw:
-        raise ShohiInputError("company と period は必須です")
+    if ("company" in raw) == ("taxpayer" in raw) or "period" not in raw:
+        raise ShohiInputError("company（法人）か taxpayer（個人事業者）のどちらか1つと、period は必須です")
     d = dict(raw)
     d["period"] = {k: _date(raw["period"].get(k), f"period.{k}") for k in ("start", "end")}
     if d["period"]["end"] <= d["period"]["start"]:
         raise ShohiInputError("period: 終わりは始まりより後にしてください")
+    d["individual"] = "taxpayer" in raw
+    if d["individual"]:
+        s, e = d["period"]["start"], d["period"]["end"]
+        if (s.month, s.day, e.month, e.day) != (1, 1, 12, 31) or s.year != e.year:
+            raise ShohiOutOfScope("個人事業者の課税期間は1月1日〜12月31日です（消法19①一。課税期間の短縮の特例は対象外）")
+    elif raw.get("method") == "three_tenths":
+        raise ShohiOutOfScope("3割特例は個人事業者だけです（法人は使えない）")
+    adj = raw.get("exemption_adjustment") or {}
+    if not isinstance(adj, dict):
+        raise ShohiInputError("exemption_adjustment: {reduced, standard} の形で書いてください")
+    if set(adj) - set(KINDS) or any(isinstance(adj.get(k), bool) or not isinstance(adj.get(k, 0), int) for k in KINDS):
+        raise ShohiInputError("exemption_adjustment: {reduced, standard} を整数（円。減算はマイナス）で書いてください")
+    d["exemption_adjustment"] = {k: adj.get(k, 0) for k in KINDS}
+    if d["individual"]:
+        mn = raw["taxpayer"].get("my_number")
+        if mn is not None and not (isinstance(mn, str) and re.fullmatch("[0-9]{12}", mn)):
+            raise ShohiInputError("taxpayer.my_number: 個人番号は12桁の数字の文字列で書いてください")
 
     s = raw.get("sales") or {}
     d["sales"] = {**_pair({k: s.get(k) for k in KINDS}, "sales"), "exports": _yen(s.get("exports"), "sales.exports"),
@@ -262,7 +293,7 @@ def calculate(raw: dict, rules: dict | None = None) -> dict:
     if raw.get("method") == "simplified":
         from .simplified import calculate as calculate_simplified
         return calculate_simplified(raw, rules)
-    if raw.get("method") == "two_tenths":
+    if raw.get("method") in ("two_tenths", "three_tenths"):
         from .two_tenths import calculate as calculate_two_tenths
         return calculate_two_tenths(raw, rules)
     d = validate(raw)
@@ -326,16 +357,16 @@ def calculate(raw: dict, rules: dict | None = None) -> dict:
         return {k: fl(p[k] * tax_in[k]) - fl(pr[k] * tax_in[k]) for k in KINDS}
 
     def group_deemed(g: dict) -> tuple[dict, dict]:
-        amount, deemed = _zero(), _zero()
+        amount, deemed = _zero(), {k: Fraction(0) for k in KINDS}
         for i, e in enumerate(g["non_invoice"], 1):
             pct = _transitional_percent(e, rules, f"non_invoice_purchases[{i}]")
             for k in KINDS:
                 amount[k] += e[k] - e[f"returns_{k}"]
                 if e["deemed_tax"] is not None:
                     deemed[k] += e["deemed_tax"][k]
-                else:
-                    deemed[k] += fl((fl(e[k] * tax_in[k]) - fl(e[f"returns_{k}"] * tax_in[k])) * Fraction(pct, 100))
-        return amount, deemed
+                else:                                                            # 足してから切り捨てる（モジュールの説明）
+                    deemed[k] += (e[k] - e[f"returns_{k}"]) * tax_in[k] * Fraction(pct, 100)
+        return amount, {k: fl(deemed[k]) for k in KINDS}
 
     groups = d["purchase_groups"]
     total_group = {"purchases": d["purchases"], "purchase_returns": d["purchase_returns"],
@@ -348,7 +379,12 @@ def calculate(raw: dict, rules: dict | None = None) -> dict:
     t2["11"] = {k: sum(a[k] for a, _ in deemed.values()) for k in KINDS}
     t2["12"] = {k: sum(x[k] for _, x in deemed.values()) for k in KINDS}
     t2["13"], t2["14"] = sp_amount, sp_tax
-    t2["17"] = {k: t2["10"][k] + t2["12"][k] + (t2["14"] if k == "standard" else 0) for k in KINDS}
+    t2["16"] = dict(d["exemption_adjustment"])                                    # 納税義務の免除を受けない（受ける）場合の調整
+    if any(t2["16"].values()) and deduction != "full":
+        raise ShohiOutOfScope("個別対応方式・一括比例配分方式での納税義務の免除を受けない（受ける）こととなった場合の調整（付表2-3 ⑯）")
+    t2["17"] = {k: t2["10"][k] + t2["12"][k] + (t2["14"] if k == "standard" else 0) + t2["16"][k] for k in KINDS}
+    if any(v < 0 for v in t2["17"].values()):
+        raise ShohiOutOfScope("課税仕入れ等の税額の合計額（付表2-3 ⑰）がマイナスになる場合（控除過大調整税額 ㉗ への振替）")
     if deduction == "full":
         t2["18"] = dict(t2["17"])
         t2["26"] = dict(t2["18"])

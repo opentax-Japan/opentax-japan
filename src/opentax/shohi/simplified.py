@@ -1,9 +1,11 @@
-"""消費税の簡易課税（法人・確定申告）の計算。
+"""消費税の簡易課税（法人・個人事業者の確定申告）の計算。
 
 対象: 割戻し計算（売上税額）、税率は 6.24％・7.8％ だけ（付表4-3・5-3 を使う課税期間）。
 帳票: 申告書（簡易課税用）第一表・第二表、付表4-3、付表5-3。
 計算の順番と端数処理は国税庁「消費税及び地方消費税の申告書（簡易課税用）の書き方（法人用）」の設例に合わせる
-（rules/simplified.json。税率は rules/general.json）。
+（rules/simplified.json。税率は rules/general.json）。個人事業者（入力に taxpayer）も同じ計算で、国税庁
+「令和8年分 消費税及び地方消費税の確定申告の手引き 個人事業者用（簡易課税用）」の設例（国税商店）と一致する
+（https://www.nta.go.jp/publication/pamph/pdf/0026010-079_02.pdf 2026-11-22 確認。tests/cases/kokuzei-shoten-kani-kojin）。
 
 入力（JSON）: 一般課税の入力（calculate.py）と同じ形に、次を足す。
   method: "simplified"
@@ -70,6 +72,8 @@ def calculate(raw: dict, rules: dict | None = None, general: dict | None = None)
     warnings = []
     if any(raw.get(k) for k in PURCHASE_KEYS):
         warnings.append("簡易課税では仕入れの金額（purchases など）を使いません。入力の仕入れは計算に入れていません")
+    if any(d["exemption_adjustment"].values()):
+        raise ShohiInputError("exemption_adjustment（付表2-3 ⑯）は一般課税の入力です。簡易課税では使いません")
     limit = rules["eligibility"]["base_period_sales_limit"]
     if d["base_period_sales"] > limit:
         raise ShohiOutOfScope(f"基準期間の課税売上高が{limit // 10_000:,}万円を超えるため、簡易課税は使えません（一般課税で申告します）")

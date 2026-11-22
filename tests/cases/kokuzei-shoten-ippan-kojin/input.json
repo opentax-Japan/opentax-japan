@@ -1,0 +1,22 @@
+{
+  "note": "国税庁「令和8年分 消費税及び地方消費税の確定申告の手引き 個人事業者用（一般用）」の設例（国税商店・国税太郎。課税売上高計算表 18ページ、課税仕入高計算表 20ページ、付表2-3 24ページ（⑯ 123,452円）、付表1-3 28ページ、申告書 32〜33ページ）の金額。納税地・利用者識別番号・電話番号は架空。https://www.nta.go.jp/publication/pamph/pdf/0026010-079_01.pdf （2026-11-22 確認）",
+  "taxpayer": {
+    "name": "国税 太郎",
+    "name_kana": "コクゼイ タロウ",
+    "trade_name": "国税商店",
+    "trade_name_kana": "コクゼイショウテン",
+    "address": "東京都千代田区霞が関3-1-1",
+    "tax_office": "麹町",
+    "user_id": "0000000000000000",
+    "phone": "03-0000-0000"
+  },
+  "period": {"start": "2026-01-01", "end": "2026-12-31"},
+  "sales": {"reduced": 13110000, "standard": 9550000, "exempt": 350000},
+  "purchases": {"reduced": 8736000, "standard": 7690000},
+  "non_invoice_purchases": [
+    {"from": "2026-01-01", "to": "2026-09-30", "standard": 1375100},
+    {"from": "2026-10-01", "to": "2026-12-31", "standard": 549900}
+  ],
+  "exemption_adjustment": {"standard": 123452},
+  "base_period_sales": 19951000
+}

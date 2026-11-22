@@ -1,11 +1,19 @@
-"""消費税の2割特例（小規模事業者に係る税額控除に関する経過措置。法人・確定申告）の計算。
+"""消費税の2割特例（小規模事業者に係る税額控除に関する経過措置。法人・個人事業者）と
+3割特例（小規模個人事業者に係る税額控除に関する経過措置。個人事業者だけ）の確定申告の計算。
 
-対象: 令和5年10月1日から令和8年9月30日までの日の属する課税期間。売上税額は割戻し計算。税率は 6.24％・7.8％ だけ。
-帳票: 申告書（一般用）第一表・第二表、付表6。
-計算は国税庁「２割特例用 消費税及び地方消費税の確定申告の手引き（個人事業者・法人共通）」の設例と e-Tax 帳票フィールド仕様書の付表6 に合わせる
-（rules/general.json の two_tenths）。
+2割特例: 令和5年10月1日から令和8年9月30日までの日の属する課税期間。売上税額は割戻し計算。税率は 6.24％・7.8％ だけ。
+  帳票: 申告書（一般用）第一表・第二表、付表6。
+  計算は国税庁「２割特例用 消費税及び地方消費税の確定申告の手引き（個人事業者・法人共通）」の設例と e-Tax 帳票フィールド仕様書の付表6 に合わせる
+  （rules/general.json の two_tenths）。使えない場合（two_tenths_checks）は、法人は exclusions、個人事業者は exclusions_individual
+  （インボイスQ&A 問115）。
+3割特例: 個人事業者の令和9年分・令和10年分（rules/general.json の three_tenths。財務省「令和８年度税制改正の大綱」、
+  国税庁「令和８年度税制改正特集」、インボイスQ&A 問115-2）。課税標準額に対する消費税額から控除する金額 ＝ その消費税額 × 70/100。
+  3割特例の付表・申告書の e-Tax 仕様はまだ公表されていない（e-Tax 仕様書 ksk2-2026-08 の手続 RSH0010 に3割特例の帳票がない）。
+  そのため計算結果の行番号は付表6（2割特例）に合わせた参考で、.xtx は作らない（etax.py で止める）。
+  売上対価の返還等・貸倒れがあるときの計算の順番は一次資料（様式・記載例）で確かめられないので止める。
 
-入力（JSON）: 一般課税の入力（calculate.py）と同じ形に method: "two_tenths" を足す。仕入れの金額は使わない（あれば注意を出す）。
+入力（JSON）: 一般課税の入力（calculate.py）と同じ形に method: "two_tenths"（two_tenths_checks）か
+"three_tenths"（three_tenths_checks。taxpayer で書く個人事業者だけ）を足す。仕入れの金額は使わない（あれば注意を出す）。
 """
 
 from __future__ import annotations
@@ -21,28 +29,43 @@ PURCHASE_INPUTS = ("purchases", "purchase_returns", "purchase_tax", "non_invoice
 def calculate(raw: dict, rules: dict | None = None) -> dict:
     d = validate(raw)
     rules = rules or load_rules()
-    tt = rules["two_tenths"]
+    method = raw.get("method")
+    three = method == "three_tenths"
+    tt = rules["three_tenths" if three else "two_tenths"]
+    label = "3割特例" if three else "2割特例"
     excl, tax_in, nat, lr = factors(rules)
     start, end = d["period"]["start"], d["period"]["end"]
-    lo, hi = (datetime.date.fromisoformat(tt[k]) for k in ("period_from", "period_to"))
-    if not (start <= hi and end >= lo):
-        raise ShohiOutOfScope(f"2割特例は {lo}〜{hi} の日を含む課税期間だけです（課税期間 {start}〜{end}）")
+    if three:
+        if start.year not in tt["years"]:
+            raise ShohiOutOfScope(f"3割特例は個人事業者の {'・'.join(f'{y}年分' for y in tt['years'])}だけです（課税期間 {start}〜{end}）")
+    else:
+        lo, hi = (datetime.date.fromisoformat(tt[k]) for k in ("period_from", "period_to"))
+        if not (start <= hi and end >= lo):
+            raise ShohiOutOfScope(f"2割特例は {lo}〜{hi} の日を含む課税期間だけです（課税期間 {start}〜{end}）")
     if d["base_period_sales"] > tt["base_period_sales_limit"]:
-        raise ShohiOutOfScope(f"基準期間の課税売上高が{tt['base_period_sales_limit'] // 10_000:,}万円を超えるため、2割特例は使えません")
-    checks = raw.get("two_tenths_checks") or {}
-    missing = [label for k, label in tt["exclusions"].items() if k not in checks]
+        raise ShohiOutOfScope(f"基準期間の課税売上高が{tt['base_period_sales_limit'] // 10_000:,}万円を超えるため、{label}は使えません")
+    exclusions = tt["exclusions_individual"] if d["individual"] and not three else tt["exclusions"]
+    key = f"{method}_checks"
+    checks = {k: v for k, v in (raw.get(key) or {}).items() if k != "note"}
+    if set(checks) - set(exclusions):
+        raise ShohiInputError(f"{key}: 知らない項目キーです: {sorted(set(checks) - set(exclusions))}（{'・'.join(exclusions)}）")
+    missing = [k for k in exclusions if k not in checks]
     if missing:
-        raise ShohiInputError("2割特例を使えない場合に当たらないか確かめて、two_tenths_checks に true / false で書いてください: "
-                              + "／".join(f"{k}（{label}）" for k, label in tt["exclusions"].items() if k not in checks))
-    hit = [label for k, label in tt["exclusions"].items() if checks.get(k)]
+        raise ShohiInputError(f"{label}を使えない場合に当たらないか確かめて、{key} に true / false で書いてください: "
+                              + "／".join(f"{k}（{exclusions[k]}）" for k in missing))
+    hit = [lab for k, lab in exclusions.items() if checks.get(k)]
     if hit:
-        raise ShohiOutOfScope("2割特例は使えません: " + "／".join(hit))
+        raise ShohiOutOfScope(f"{label}は使えません: " + "／".join(hit))
     if raw.get("sales_invoice_tax") or raw.get("sales_returns_invoice_tax"):
-        raise ShohiOutOfScope("2割特例の売上税額の積上げ計算")
+        raise ShohiOutOfScope(f"{label}の売上税額の積上げ計算")
+    if any(d["exemption_adjustment"].values()):
+        raise ShohiInputError(f"exemption_adjustment（付表2-3 ⑯）は一般課税の入力です。{label}では使いません")
+    s, sr, bd = d["sales"], d["sales_returns"], d["bad_debts"]
+    if three and (any(sr.values()) or any(bd.values())):
+        raise ShohiOutOfScope("3割特例の売上対価の返還等・貸倒れ（3割特例の様式・記載例が未公表で、計算の順番を一次資料で確かめられない）")
     warnings = []
     if any(raw.get(k) for k in PURCHASE_INPUTS):
-        warnings.append("2割特例では仕入れの金額を使いません。入力の仕入れ・控除の方法は計算に入れていません")
-    s, sr, bd = d["sales"], d["sales_returns"], d["bad_debts"]
+        warnings.append(f"{label}では仕入れの金額を使いません。入力の仕入れ・控除の方法は計算に入れていません")
 
     # --- 付表6 ---
     t6: dict = {}
@@ -52,7 +75,7 @@ def calculate(raw: dict, rules: dict | None = None) -> dict:
     t6["4"] = {k: 0 for k in KINDS}                                             # 貸倒回収（対象外）
     t6["5"] = {k: fl(sr[k] * tax_in[k]) for k in KINDS}                          # 売上対価の返還等に係る消費税額
     t6["6"] = {k: max(t6["3"][k] + t6["4"][k] - t6["5"][k], 0) for k in KINDS}  # 控除対象仕入税額の計算の基礎となる消費税額
-    t6["7"] = {k: fl(t6["6"][k] * tt["percent"] / 100) for k in KINDS}          # 特別控除税額
+    t6["7"] = {k: t6["6"][k] * tt["percent"] // 100 for k in KINDS}             # 特別控除税額（1円未満切捨て）
     t6["8"] = {k: fl(bd[k] * tax_in[k]) for k in KINDS}                          # 貸倒れに係る税額
 
     # --- 第一表 ---
@@ -83,6 +106,10 @@ def calculate(raw: dict, rules: dict | None = None) -> dict:
           "20": f1["18"] - f1["17"], "23": f1["18"] - f1["17"]}
     if f1["26"] < 0 and not d.get("refund_account"):
         warnings.append(f"還付（{-f1['26']:,}円）を受け取る口座（refund_account）が入力にありません")
+    if three:
+        warnings.append("3割特例の e-Tax の様式（付表）はまだ公表されていません（e-Tax仕様未公表）。.xtx は作れません。"
+                        "計算の行番号は付表6（2割特例）に合わせた参考です。確定申告書に3割特例の適用を受ける旨を付記します")
+        return {"method": "three_tenths", "input": d, "table": t6, "form_1": f1, "form_2": f2, "warnings": warnings}
     return {"method": "two_tenths", "input": d, "fuhyo_6": t6, "form_1": f1, "form_2": f2, "warnings": warnings}
 
 

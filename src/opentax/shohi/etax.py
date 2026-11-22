@@ -2,6 +2,9 @@
 
 一般課税: 手続 RSH0020（消費税及び地方消費税申告（一般・法人））。SHA010（申告書（一般用）第一表・第二表）・SHB017（付表1-3）・SHB033（付表2-3）。
 簡易課税: 手続 RSH0040（消費税及び地方消費税申告（簡易課税・法人））。SHA020（申告書（簡易課税用）第一表・第二表）・SHB047（付表4-3）・SHB067（付表5-3）。
+個人事業者（入力に taxpayer）: 手続 RSH0010（一般・個人）・RSH0030（簡易課税・個人）。帳票は法人と同じ様式（第一表は SHA010-010・
+SHA020-009、付表1-3・2-3・4-3・5-3・6）。e-Tax 仕様書「手続一覧（申告）」Ver260x・Ver232x と「手続内帳票対応表（申告）」Ver260x・Ver232x
+（ksk2-2026-08、2026-11-22 確認）。令和8年分は 26.0.0、令和7年分以前は 23.2.0。令和9年分以後の版と3割特例の帳票は仕様書にないので止める。
 金額が 0 の欄は出さない（空欄）。帳票の【計算】の式の欄も、計算した値をそのまま入れる。
 """
 
@@ -12,10 +15,11 @@ import re
 import unicodedata
 
 from ..etax.xsd_layout import load_layout
-from ..etax.xtx import XtxError, build_document, build_form, build_it, tax_office_codes
+from ..etax.xtx import NO_IDREF, XtxError, build_document, build_form, build_it, tax_office_codes
 from ..red.etax_ksk2_2026_08 import SOFT_NAME, refund_account_values
 
 SPEC_SET = "ksk2-2026-08"
+MY_NUMBER_RE = "[0-9]{12}"
 PROCEDURE_ID = "RSH0020"
 PROCEDURE_NAME = "消費税及び地方消費税申告(一般・法人)"   # 手続XSD の注記
 PROCEDURE_VR = "26.0.0"
@@ -36,6 +40,16 @@ PROCEDURES = {
                             (("SHA020", "SHA020-9"), ("SHB047", "SHB047"), ("SHB067", "SHB067"))),
     ("two_tenths", False): (PROCEDURE_ID, "RSH0020-232", PROCEDURE_NAME, "23.2.0", (("SHA010", "SHA010-10"), ("SHB070", "SHB070"))),
 }
+# 個人事業者。手続内帳票対応表（申告）Ver260x・Ver232x では RSH0010・RSH0030 の帳票の版はどちらの版の手続でも同じ
+# （SHA010 10.0・SHA020 9.0・SHB017 2.0・SHB033 2.0・SHB047 1.0・SHB067 1.0・SHB070 1.0）。国税庁「令和8年分 消費税及び地方消費税の
+# 確定申告の手引き 個人事業者用」（一般用・簡易課税用）の記載例の様式ID も NTA1SHA010010100・NTA1SHA020010090
+INDIVIDUAL_NAMES = {"RSH0010": "消費税及び地方消費税申告(一般・個人)", "RSH0030": "消費税及び地方消費税申告(簡易課税・個人)"}
+INDIVIDUAL_FORMS = {"general": ("RSH0010", (("SHA010", "SHA010-10"), ("SHB017", "SHB017"), ("SHB033", "SHB033"))),
+                    "simplified": ("RSH0030", (("SHA020", "SHA020-9"), ("SHB047", "SHB047"), ("SHB067", "SHB067"))),
+                    "two_tenths": ("RSH0010", (("SHA010", "SHA010-10"), ("SHB070", "SHB070")))}
+INDIVIDUAL_VERSIONS = {2026: ("", "26.0.0")}                     # 年分 → (manifest の key の後ろ, 版)。それより前は 23.2.0
+INDIVIDUAL_LAST_YEAR = 2026                                      # 令和9年分以後の版は e-Tax 仕様書（ksk2-2026-08）にない
+INDIVIDUAL_FIRST_YEAR = 2023                                     # 23.2.0（令和5年度）より前の版・旧税率の付表は作らない
 
 
 def is_new_version(c: dict) -> bool:
@@ -46,7 +60,21 @@ def is_new_version(c: dict) -> bool:
 
 def procedure(c: dict) -> dict:
     """その課税期間・方法の手続（id・key・name・vr・forms＝[(帳票ID, layout の名前)]）。"""
-    key = (c.get("method", "general"), is_new_version(c))
+    method = c.get("method", "general")
+    if method == "three_tenths":
+        raise XtxError("3割特例の e-Tax の様式（付表）は e-Tax 仕様書（ksk2-2026-08）にまだありません（e-Tax仕様未公表）。"
+                       ".xtx は作れません（計算結果だけです）")
+    if c["input"].get("individual"):
+        year = c["input"]["period"]["start"]
+        year = (year if isinstance(year, datetime.date) else datetime.date.fromisoformat(str(year))).year
+        if year < INDIVIDUAL_FIRST_YEAR:
+            raise XtxError(f"{year}年分の個人事業者の消費税の申告の .xtx は作れません（令和5年分以後だけ）")
+        if year > INDIVIDUAL_LAST_YEAR:
+            raise XtxError(f"{year}年分の個人事業者の消費税の申告の e-Tax の版は、e-Tax 仕様書（ksk2-2026-08）にまだありません（未公表）")
+        pid, forms = INDIVIDUAL_FORMS[method]
+        suffix, vr = INDIVIDUAL_VERSIONS.get(year, ("-232", "23.2.0"))
+        return {"id": pid, "key": pid + suffix, "name": INDIVIDUAL_NAMES[pid], "vr": vr, "forms": forms}
+    key = (method, is_new_version(c))
     if key not in PROCEDURES:
         raise XtxError("2割特例は令和8年9月30日以前に開始する課税期間だけです")
     pid, pkey, name, vr, forms = PROCEDURES[key]
@@ -59,7 +87,31 @@ def _ab(v: dict) -> tuple[int, int, int]:
     return v["reduced"], v["standard"], v["reduced"] + v["standard"]
 
 
+# 個人事業者の申告書の氏名・屋号の欄（SHA010-010・SHA020-009 の XSD の IDREF の選択肢）。屋号がなければ「名称又は屋号」は空欄
+_NAME_TAGS = {"SHA010": (("AAI00060", "AAI00070", "AAI00100", "AAI00110"), ("AAN00040", "AAN00050", "AAN00070", "AAN00080")),
+              "SHA020": (("ABH00060", "ABH00070", "ABH00100", "ABH00110"), ("ABM00040", "ABM00050", "ABM00070", "ABM00080"))}
+
+
+def _individual_names(tp: dict, form_id: str) -> dict:
+    out = {}
+    for yago_kn, yago, nm_kn, nm in _NAME_TAGS[form_id]:
+        out.update({yago_kn: "NOZEISHA_YAGO_KN" if tp.get("trade_name") and tp.get("trade_name_kana") else NO_IDREF,
+                    yago: "NOZEISHA_YAGO" if tp.get("trade_name") else NO_IDREF,
+                    nm_kn: "NOZEISHA_NM_KN" if tp.get("name_kana") else NO_IDREF, nm: "NOZEISHA_NM"})
+    return out
+
+
 def form_values(c: dict) -> dict[str, dict]:
+    values = _form_values(c)
+    if c["input"].get("individual"):
+        first = "SHA020" if c.get("method") == "simplified" else "SHA010"
+        values[first].update(_individual_names(c["input"]["taxpayer"], first))
+    return values
+
+
+def _form_values(c: dict) -> dict[str, dict]:
+    if c.get("method") == "three_tenths":
+        raise XtxError("3割特例の様式（付表）は未公表です（e-Tax仕様未公表）")
     if c.get("method") == "simplified":
         return _simplified_values(c)
     if c.get("method") == "two_tenths":
@@ -82,7 +134,8 @@ def form_values(c: dict) -> dict[str, dict]:
                       (("DTF00010", "DTF00020", "DTF00030"), t2["18"]), (("DTI00020", "DTI00030", "DTI00040"), t2["26"])):
         v33.update(zip(tags, _ab(val)))
     for line, tags in (("19", ("DTG00030", "DTG00040", "DTG00050")), ("20", ("DTG00070", "DTG00080", "DTG00090")),
-                       ("21", ("DTG00110", "DTG00120", "DTG00130")), ("22", ("DTG00150", "DTG00160", "DTG00170"))):
+                       ("21", ("DTG00110", "DTG00120", "DTG00130")), ("22", ("DTG00150", "DTG00160", "DTG00170")),
+                       ("16", ("DTE00200", "DTE00210", "DTE00220"))):
         if line in t2:
             v33.update(zip(tags, _ab(t2[line])))
     v33.update({"DTE00100": t2["13"], "DTE00110": t2["13"], "DTE00130": t2["14"], "DTE00140": t2["14"]})
@@ -173,7 +226,21 @@ def _simplified_values(c: dict) -> dict[str, dict]:
     return {"SHA020": vA, "SHB047": v47, "SHB067": v67}
 
 
+# 個人事業者だけの欄: 公金受取口座の利用（1 希望する・2 希望しない）。帳票フィールド仕様書（消費-申告）SHA010 Ver10x の AAI00250・
+# SHA020 Ver9x の ABH00250（手続 RSH0020・RSH0040 は入力不可）。国税庁「令和8年分 消費税及び地方消費税の確定申告の手引き
+# 個人事業者用（一般用）」34ページ E。入力の filing.public_refund_account が true なら 1
+_PUBLIC_ACCOUNT_TAG = {"SHA010": "AAI00250", "SHA020": "ABH00250"}
+
+
 def text_values(c: dict) -> dict:
+    v = _text_values(c)
+    if c["input"].get("individual"):
+        tag = _PUBLIC_ACCOUNT_TAG["SHA020" if c.get("method") == "simplified" else "SHA010"]
+        v[tag] = "1" if (c["input"].get("filing") or {}).get("public_refund_account") else "2"
+    return v
+
+
+def _text_values(c: dict) -> dict:
     if c.get("method") == "simplified":
         return _simplified_text(c)
     d = c["input"]
@@ -208,33 +275,43 @@ def _simplified_text(c: dict) -> dict:
 
 def it_values(c: dict, zeimusho_xsd: bytes) -> dict:
     d = c["input"]
-    co, period = d["company"], d["period"]
+    who = "taxpayer" if d.get("individual") else "company"
+    co, period = d[who], d["period"]
     if not re.fullmatch(r"\d{16}", co.get("user_id") or ""):
-        raise XtxError("company.user_id: e-Tax の利用者識別番号（16桁の数字）を入れてください")
+        raise XtxError(f"{who}.user_id: e-Tax の利用者識別番号（16桁の数字）を入れてください")
     code = co.get("tax_office_code")
     if not code:
         codes = tax_office_codes(zeimusho_xsd).get(unicodedata.normalize("NFKC", co.get("tax_office") or ""), [])
         if len(codes) != 1:
-            raise XtxError(f"company.tax_office: 税務署「{co.get('tax_office')}」のコードを1つに決められません（{codes}）")
+            raise XtxError(f"{who}.tax_office: 税務署「{co.get('tax_office')}」のコードを1つに決められません（{codes}）")
         code = codes[0]
     v: dict = {"zeimusho_CD": code, "zeimusho_NM": co["tax_office"], "NOZEISHA_ID": co["user_id"],
                "NOZEISHA_NM": co["name"], "NOZEISHA_ADR": co["address"], "procedure_CD": procedure(c)["id"],
                "procedure_NM": procedure(c)["name"], "KAZEI_KIKAN_FROM": period["start"], "KAZEI_KIKAN_TO": period["end"],
                "SHINKOKU_KBN": SHINKOKU_KAKUTEI}
-    optional = {"NOZEISHA_NM_KN": co.get("name_kana"), "DAIHYO_NM": co.get("representative"),
-                "DAIHYO_NM_KN": co.get("representative_kana"), "hojinbango": co.get("corporate_number")}
+    if d.get("individual"):
+        # 個人番号は入力にあるときだけ出す（所得税の kojin/etax.py と同じ。見本・テストには書かない）
+        optional = {"NOZEISHA_NM_KN": co.get("name_kana"), "NOZEISHA_YAGO": co.get("trade_name"),
+                    "NOZEISHA_YAGO_KN": co.get("trade_name_kana") if co.get("trade_name") else None}
+        if co.get("my_number"):
+            if not re.fullmatch(MY_NUMBER_RE, co["my_number"]):
+                raise XtxError("taxpayer.my_number: 個人番号は12桁の数字です")
+            optional["kojinbango"] = co["my_number"]
+    else:
+        optional = {"NOZEISHA_NM_KN": co.get("name_kana"), "DAIHYO_NM": co.get("representative"),
+                    "DAIHYO_NM_KN": co.get("representative_kana"), "hojinbango": co.get("corporate_number")}
     v.update({k: x for k, x in optional.items() if x})
     if (d.get("filing") or {}).get("submitted_on"):
         v["TEISYUTSU_DAY"] = datetime.date.fromisoformat(str(d["filing"]["submitted_on"]))
     if co.get("zip"):
         m = re.fullmatch(r"(\d{3})-?(\d{4})", co["zip"])
         if not m:
-            raise XtxError(f"company.zip: 郵便番号は 123-4567 の形で入れてください: {co['zip']}")
+            raise XtxError(f"{who}.zip: 郵便番号は 123-4567 の形で入れてください: {co['zip']}")
         v.update({"zip1": m.group(1), "zip2": m.group(2)})
     if co.get("phone"):
         m = re.fullmatch(r"(\d{2,6})-(\d{1,4})-(\d{3,4})", co["phone"])
         if not m:
-            raise XtxError(f"company.phone: 電話番号は 086-000-0000 の形で入れてください: {co['phone']}")
+            raise XtxError(f"{who}.phone: 電話番号は 086-000-0000 の形で入れてください: {co['phone']}")
         v.update({"tel1": m.group(1), "tel2": m.group(2), "tel3": m.group(3)})
     if d.get("refund_account"):
         v.update(refund_account_values(d["refund_account"]))
@@ -247,7 +324,8 @@ def build_xtx(c: dict, zeimusho_xsd: bytes, today: datetime.date, tenpu: dict | 
     values = form_values(c)
     values[forms_of[0][0]].update(text_values(c))
     it, it_ids = build_it(load_layout(SPEC_SET, f"IT-{proc['key']}"), it_values(c, zeimusho_xsd), {})
-    preparer = (c["input"].get("filing") or {}).get("preparer") or c["input"]["company"]["name"]
+    who = "taxpayer" if c["input"].get("individual") else "company"
+    preparer = (c["input"].get("filing") or {}).get("preparer") or c["input"][who]["name"]
     forms = []
     for form_id, layout in forms_of:
         vals = {k: x for k, x in values[form_id].items() if x not in (None, 0, "0.00", "0.0")}

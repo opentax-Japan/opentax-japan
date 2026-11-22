@@ -309,14 +309,15 @@ def validate_xtx(xml: bytes, schema_root: Path, procedure_id: str = "RHO0012") -
 
 def shohi_calculate(raw_input: dict) -> dict:
     """消費税の計算。一般課税（割戻し計算・全額控除）は申告書第一表・第二表・付表1-3・2-3、
-    入力に method: "simplified" があれば簡易課税で申告書第一表・第二表・付表4-3・5-3 の数字を返す。"""
+    入力に method: "simplified" があれば簡易課税で申告書第一表・第二表・付表4-3・5-3 の数字を返す。
+    company の代わりに taxpayer があれば個人事業者（method: "three_tenths" の3割特例も）。"""
     from .shohi.calculate import calculate
     return calculate(raw_input)
 
 
 def shohi_export(calculated: dict, schema_root: Path, today: datetime.date | None = None,
                  office: dict | None = None, engagement: dict | None = None) -> bytes:
-    """消費税の .xtx（一般課税は手続 RSH0020、簡易課税は RSH0040）。office があれば税務代理権限証書（消費税）を添付する（OpenTax PLATINUM）。"""
+    """消費税の .xtx（一般課税は手続 RSH0020、簡易課税は RSH0040。個人事業者は RSH0010・RSH0030。3割特例は作れない）。office があれば税務代理権限証書（消費税）を添付する（OpenTax PLATINUM）。"""
     from .shohi.etax import build_xtx
     zeimusho = (schema_root / Path(*ZEIMUSHO_XSD.split("/"))).read_bytes()
     tenpu = None
@@ -324,7 +325,8 @@ def shohi_export(calculated: dict, schema_root: Path, today: datetime.date | Non
         from .pro import dairi
         p = calculated["input"]["period"]
         period = tuple(x if isinstance(x, datetime.date) else datetime.date.fromisoformat(str(x)) for x in (p["start"], p["end"]))
-        tenpu = {"SOZ074": dairi.values(office, calculated["input"]["company"], consumption=period, engagement=engagement)}
+        who = calculated["input"].get("company") or calculated["input"]["taxpayer"]      # 個人事業者は taxpayer
+        tenpu = {"SOZ074": dairi.values(office, who, consumption=period, engagement=engagement)}
     return build_xtx(calculated, zeimusho, today or datetime.date.today(), tenpu)
 
 
