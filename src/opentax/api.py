@@ -318,8 +318,9 @@ def shohi_calculate(raw_input: dict) -> dict:
 def shohi_export(calculated: dict, schema_root: Path, today: datetime.date | None = None,
                  office: dict | None = None, engagement: dict | None = None) -> bytes:
     """消費税の .xtx（一般課税は手続 RSH0020、簡易課税は RSH0040。個人事業者は RSH0010・RSH0030。3割特例は作れない）。office があれば税務代理権限証書（消費税）を添付する（OpenTax PLATINUM）。"""
-    from .shohi.etax import build_xtx
-    zeimusho = (schema_root / Path(*ZEIMUSHO_XSD.split("/"))).read_bytes()
+    from .shohi.etax import build_xtx, procedure
+    procedure(calculated)   # 作れない申告（3割特例など）は、仕様書を読む前に止める
+    zeimusho =(schema_root / Path(*ZEIMUSHO_XSD.split("/"))).read_bytes()
     tenpu = None
     if office:
         from .pro import dairi
