@@ -20,7 +20,7 @@
     <div class="grid">
       <label>種類 <select id="m-kind"><option>領収書</option><option>レシート</option><option>請求書</option></select></label>
       <label>発行者名 <input id="m-iss" value="架空商店"></label>
-      <label>登録番号（T＋13桁。無ければ空欄） <input id="m-reg" value="T1234567890123" pattern="T\d{13}"></label>
+      <label>登録番号（T＋13桁。無ければ空欄） <input id="m-reg" value="T1234567890123" pattern="T[0-9]{13}"></label>
       <label>番号 <input id="m-no" value="R-0001"></label>
       <label>日付 <input id="m-date" type="date"></label>
       <label>宛名（請求書は必ず。小売・飲食などのレシートは空欄でよい） <input id="m-to"></label>

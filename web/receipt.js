@@ -39,8 +39,13 @@ $("m-make").addEventListener("click", () => {
   else if (d.kind === "請求書" && !to) err = "請求書は宛名を書いてください（法第57条の4第1項第6号）";
   if (!err) try { validate(d); } catch (e) { err = e.message; }
   if (err) { alert(err); return; }
-  const text = JSON.stringify(d);
-  if (new TextEncoder().encode(text).length > 330) { alert("中身が長すぎて QR が細かくなります。発行者名・宛名・内容を短くしてください"); return; }
+  let text = JSON.stringify(d);
+  if (new TextEncoder().encode(text).length > 330) {   // receipt.py の make と同じく、入りきらなければ明細を省く（内容は印字に残る）
+    delete d.items;
+    d.items_omitted = 1;
+    text = JSON.stringify(d);
+  }
+  if (new TextEncoder().encode(text).length > 330) { alert("発行者名・宛名が長すぎて QR が細かくなります。短くしてください"); return; }
   const qr = qrcode(0, "M");
   qr.addData(text);
   qr.make();
@@ -55,8 +60,9 @@ $("m-make").addEventListener("click", () => {
 });
 $("m-print").addEventListener("click", () => {   // 作った書類だけを刷る
   document.body.classList.add("printing-receipt");
+  // スマホのブラウザは print() が待たずに戻るので、印刷が終わってから外す
+  window.addEventListener("afterprint", () => document.body.classList.remove("printing-receipt"), { once: true });
   window.print();
-  document.body.classList.remove("printing-receipt");
 });
 
 // ---- 形の確かめ（receipt.py の validate と同じ） ----
@@ -80,7 +86,7 @@ function validate(d) {
   }
   for (const it of d.items || []) {
     if (!(Array.isArray(it) && (it.length === 3 || it.length === 4))) throw new Error(`items の形が違います: ${JSON.stringify(it)}`);
-    if (it[0] !== "" && !dateRe.test(String(it[0]))) throw new Error(`items の取引日は YYYY-MM-DD です: ${it[0]}`);
+    if (it[0] !== "" && it[0] !== null && !dateRe.test(String(it[0]))) throw new Error(`items の取引日は YYYY-MM-DD です: ${it[0]}`);
     if (it[2] !== null && !Number.isInteger(it[2])) throw new Error(`items の金額は整数です: ${it[2]}`);
     if (it.length === 4 && ![8, 10].includes(it[3])) throw new Error(`items の税率は 8 か 10 です: ${it[3]}`);
   }
