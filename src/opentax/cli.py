@@ -713,6 +713,23 @@ def _inline_forms(html: str) -> str:
     return html
 
 
+def _receipt(args) -> int:
+    """OpenTax YELLOW のレシート・領収書の QR（DESIGN §36）。"""
+    from . import receipt as rc
+    text = Path(args.file).read_text(encoding="utf-8-sig")
+    try:
+        if args.action == "make":
+            d = json.loads(text)
+            print(rc.dumps(rc.make(d.pop("iss"), d.pop("no"), d.pop("date"), d.pop("rates"), **d)))
+        else:
+            rs = [rc.parse(line) for line in text.splitlines() if line.strip()]
+            print(json.dumps(rc.summarize(rs), ensure_ascii=False, indent=1))
+    except (rc.ReceiptError, KeyError, TypeError) as e:
+        print(f"エラー: {e}", file=sys.stderr)
+        return 1
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="opentax")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -875,8 +892,12 @@ def main(argv: list[str] | None = None) -> int:
     kg.add_argument("--grid", help="試算表の進捗表（関与先×12か月）を HTML で書き出す")
     kg.add_argument("--today", help="残り日数の基準の日 YYYY-MM-DD（省略は今日）")
 
+    rc = sub.add_parser("receipt", help="OpenTax YELLOW: インボイス・レシート・領収書の QR（opentax-receipt/1。DESIGN §36）を作る・読んで合計する")
+    rc.add_argument("action", choices=["make", "sum"], help="make: 書類の JSON から QR に入れる文字列を出す／sum: 読んだ QR の文字列（1行1枚）を税率・登録番号の有無ごとに合計する")
+    rc.add_argument("file", help="make は書類の JSON（make の引数と同じキー）、sum は QR を読んだ文字列のテキスト（1行1枚）")
+
     args = parser.parse_args(argv)
-    command = {"kigen": _kigen, "compare": _compare, "collect": _collect, "intake": _intake, "fetch-spec": _fetch_spec, "build-layout": _build_layout, "build-catalog": _build_catalog,
+    command = {"receipt": _receipt, "kigen": _kigen, "compare": _compare, "collect": _collect, "intake": _intake, "fetch-spec": _fetch_spec, "build-layout": _build_layout, "build-catalog": _build_catalog,
                "build-checks": _build_checks, "calculate": _calculate, "export-etax": _export_etax,
                "local-tax": _local_tax, "shohi": _shohi, "kojin": _kojin, "report": _report,
                "jigyosho": _jigyosho, "shukuhaku": _shukuhaku, "souzoku": _souzoku, "nencho": _nencho, "hoken": _hoken, "kyuyo": _kyuyo}[args.command]

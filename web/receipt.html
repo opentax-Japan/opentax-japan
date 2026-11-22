@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<!-- このサイトのファイル以外は読み込まない・通信しない -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; form-action 'none'; base-uri 'none'; object-src 'none'">
+<meta name="referrer" content="no-referrer">
+<title>OpenTax YELLOW レシート・領収書の QR</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>OpenTax YELLOW レシート・領収書の QR</h1>
+  <p>お店・事務所は、レシート・領収書・請求書に中身の QR（opentax-receipt/1）を付けて印刷できます。受け取った側は QR を読むだけで、税率ごとの金額と消費税額を集計できます。入力した内容はどこにも送られず、画面を閉じると消えます。<a href="index.html">申告（OpenTax）へ</a></p>
+</header>
+<main class="wide">
+  <section>
+    <h2>1 QR 付きの書類を作る（発行する側）</h2>
+    <div class="grid">
+      <label>種類 <select id="m-kind"><option>領収書</option><option>レシート</option><option>請求書</option></select></label>
+      <label>発行者名 <input id="m-iss" value="架空商店"></label>
+      <label>登録番号（T＋13桁。無ければ空欄） <input id="m-reg" value="T1234567890123" pattern="T\d{13}"></label>
+      <label>番号 <input id="m-no" value="R-0001"></label>
+      <label>日付 <input id="m-date" type="date"></label>
+      <label>宛名（レシートは空欄でよい） <input id="m-to"></label>
+      <label>10％の金額（税込） <input id="m-10" type="number" min="0" step="1" value="2200"></label>
+      <label>8％（軽減税率）の金額（税込） <input id="m-8" type="number" min="0" step="1" value="1080"></label>
+    </div>
+    <p class="note">消費税額は税率ごとの合計から1回だけ計算し、1円未満は切り捨てます（消費税法施行令第70条の10。切り上げ・四捨五入を使っているお店は、印字の額と合わせて直してください）。</p>
+    <button type="button" id="m-make">QR 付きの書類を作る</button>
+    <div id="m-out" class="paper" hidden>
+      <div id="m-text"></div>
+      <div id="m-qr" class="qr-box"></div>
+      <button type="button" id="m-print">印刷</button>
+    </div>
+  </section>
+
+  <section>
+    <h2>2 受け取った書類の QR を読む（受け取る側）</h2>
+    <p>QR の写真・スキャンを選ぶか、カメラで読みます（ブラウザの BarcodeDetector を使います。使えないブラウザでは、QR を読んだ文字列を下の欄に1行1枚で貼ってください）。</p>
+    <section class="toolbar">
+      <label class="file-button">QR の写真を選ぶ<input type="file" id="r-files" accept="image/*" multiple></label>
+      <button type="button" id="r-camera">カメラで読む</button>
+    </section>
+    <video id="r-video" playsinline muted hidden></video>
+    <textarea id="r-paste" rows="4" placeholder='{"v":"opentax-receipt/1",…} を1行に1枚'></textarea>
+    <button type="button" id="r-sum">集計する</button>
+    <div id="r-msg" role="status"></div>
+    <table id="r-table" hidden><thead><tr><th>発行者</th><th>種類</th><th>番号</th><th>日付</th><th>登録番号</th><th>税込合計</th></tr></thead><tbody></tbody></table>
+    <table id="r-total" hidden><thead><tr><th>税率</th><th>登録番号あり 合計</th><th>同 消費税額</th><th>登録番号なし 合計</th><th>同 消費税額</th></tr></thead><tbody></tbody></table>
+    <button type="button" id="r-save" hidden>集計を JSON で保存</button>
+  </section>
+</main>
+<script src="qrcode.js"></script>
+<script src="receipt.js"></script>
+</body>
+</html>
