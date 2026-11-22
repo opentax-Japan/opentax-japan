@@ -427,8 +427,9 @@ def _shohi(args: argparse.Namespace) -> int:
         kinds = "・".join(f"第{t}種 {v['ratio']}％" for t, v in t5["by_type"].items())
         print(f"簡易課税  事業区分 {kinds}  控除対象仕入税額の計算式区分 {t5['chosen']}")
         print(f"課税標準額 {f1['1']:,}円  消費税額 {f1['2']:,}円  控除税額小計 {f1['7']:,}円")
-    elif c["method"] == "two_tenths":
-        print(f"2割特例  課税標準額 {f1['1']:,}円  消費税額 {f1['2']:,}円  特別控除税額 {f1['4']:,}円")
+    elif c["method"] in ("two_tenths", "three_tenths"):
+        label = "2割特例" if c["method"] == "two_tenths" else "3割特例"
+        print(f"{label}  課税標準額 {f1['1']:,}円  消費税額 {f1['2']:,}円  特別控除税額 {f1['4']:,}円")
     else:
         ways = {"full": "全額控除", "individual": "個別対応方式", "lump_sum": "一括比例配分方式"}
         print(f"課税標準額 {f1['1']:,}円  消費税額 {f1['2']:,}円  控除税額小計 {f1['7']:,}円  "
@@ -439,6 +440,13 @@ def _shohi(args: argparse.Namespace) -> int:
         print(f"注意: {w}")
     if not args.output:
         return EXIT_OK
+    from .etax.xtx import XtxError
+    from .shohi.etax import procedure
+    try:
+        proc = procedure(c)
+    except XtxError as e:
+        print(f"エラー: {e}", file=sys.stderr)
+        return EXIT_ERROR
     schema_root = Path(args.cache_dir) / "ksk2-2026-08" / "files" / "e-tax19"
     if args.cab:
         schema_root = api.schema_from_cab(Path(args.cab).read_bytes())
@@ -446,8 +454,6 @@ def _shohi(args: argparse.Namespace) -> int:
         raise SpecError("公式XSD がありません。opentax fetch-spec --set ksk2-2026-08 を実行するか、--cab で e-tax19.CAB を指定してください")
     office, engagement = _office(args)
     xml = api.shohi_export(c, schema_root, office=office, engagement=engagement)
-    from .shohi.etax import procedure
-    proc = procedure(c)
     errors = api.validate_xtx(xml, schema_root, proc["key"])
     if errors:
         print(f"公式XSD の検証で誤りがあります（{len(errors)} 件）。.xtx は書き出しません")
@@ -784,9 +790,11 @@ def main(argv: list[str] | None = None) -> int:
     rp.add_argument("--shohi", help="消費税の入力 JSON")
     _office_args(rp)
 
-    sh = sub.add_parser("shohi", help="消費税（法人・割戻し計算）を計算し、-o で .xtx を作る。"
+    sh = sub.add_parser("shohi", help="消費税（法人・個人事業者）を計算し、-o で .xtx を作る。"
                         "一般課税・2割特例は手続 RSH0020、簡易課税（method: simplified）は RSH0040。"
-                        "令和8年10月1日より前に始まる課税期間は令和5年度版（23.2.0）")
+                        "令和8年10月1日より前に始まる課税期間は令和5年度版（23.2.0）。"
+                        "入力に taxpayer（個人事業者）があれば RSH0010・RSH0030（令和8年分は 26.0.0、令和7年分以前は 23.2.0）。"
+                        "3割特例（method: three_tenths）は計算だけ（e-Tax の様式が未公表）")
     sh.add_argument("input")
     sh.add_argument("-o", "--output", help="書き出す .xtx（省略時は計算結果だけ表示）")
     sh.add_argument("--cache-dir", default=".cache/etax")
