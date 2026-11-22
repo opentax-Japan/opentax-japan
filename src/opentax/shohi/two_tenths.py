@@ -110,7 +110,10 @@ def calculate(raw: dict, rules: dict | None = None) -> dict:
         warnings.append("3割特例の e-Tax の様式（付表）はまだ公表されていません（e-Tax仕様未公表）。.xtx は作れません。"
                         "計算の行番号は付表6（2割特例）に合わせた参考です。確定申告書に3割特例の適用を受ける旨を付記します")
         return {"method": "three_tenths", "input": d, "table": t6, "form_1": f1, "form_2": f2, "warnings": warnings}
-    return {"method": "two_tenths", "input": d, "fuhyo_6": t6, "form_1": f1, "form_2": f2, "warnings": warnings}
+    c = {"method": "two_tenths", "input": d, "fuhyo_6": t6, "form_1": f1, "form_2": f2, "warnings": warnings}
+    from .refund_statement import check as check_refund_statement
+    warnings.extend(check_refund_statement(c))
+    return c
 
 
 __all__ = ["calculate", "ShohiInputError"]

@@ -74,6 +74,9 @@ def calculate(raw: dict, rules: dict | None = None, general: dict | None = None)
         warnings.append("簡易課税では仕入れの金額（purchases など）を使いません。入力の仕入れは計算に入れていません")
     if any(d["exemption_adjustment"].values()):
         raise ShohiInputError("exemption_adjustment（付表2-3 ⑯）は一般課税の入力です。簡易課税では使いません")
+    if raw.get("refund_statement"):
+        # 明細書は申告書（一般用）の還付申告に添付するもの（記載要領 Ⅰ）。手続 RSH0040 の XSD にも SHC015 はない
+        warnings.append("簡易課税の申告には還付申告に関する明細書（法人用）を作りません（refund_statement は使っていません）")
     limit = rules["eligibility"]["base_period_sales_limit"]
     if d["base_period_sales"] > limit:
         raise ShohiOutOfScope(f"基準期間の課税売上高が{limit // 10_000:,}万円を超えるため、簡易課税は使えません（一般課税で申告します）")

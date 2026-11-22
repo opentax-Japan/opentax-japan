@@ -1,6 +1,7 @@
 """消費税の計算結果を、e-Tax 仕様セット ksk2-2026-08 の手続の帳票に割り当てる。
 
 一般課税: 手続 RSH0020（消費税及び地方消費税申告（一般・法人））。SHA010（申告書（一般用）第一表・第二表）・SHB017（付表1-3）・SHB033（付表2-3）。
+  控除不足還付税額があり入力に refund_statement があれば SHC015（消費税の還付申告に関する明細書（法人用）。refund_statement.py）も。
 簡易課税: 手続 RSH0040（消費税及び地方消費税申告（簡易課税・法人））。SHA020（申告書（簡易課税用）第一表・第二表）・SHB047（付表4-3）・SHB067（付表5-3）。
 個人事業者（入力に taxpayer）: 手続 RSH0010（一般・個人）・RSH0030（簡易課税・個人）。帳票は法人と同じ様式（第一表は SHA010-010・
 SHA020-009、付表1-3・2-3・4-3・5-3・6）。e-Tax 仕様書「手続一覧（申告）」Ver260x・Ver232x と「手続内帳票対応表（申告）」Ver260x・Ver232x
@@ -17,6 +18,7 @@ import unicodedata
 from ..etax.xsd_layout import load_layout
 from ..etax.xtx import NO_IDREF, XtxError, build_document, build_form, build_it, tax_office_codes
 from ..red.etax_ksk2_2026_08 import SOFT_NAME, refund_account_values
+from . import refund_statement
 
 SPEC_SET = "ksk2-2026-08"
 MY_NUMBER_RE = "[0-9]{12}"
@@ -152,7 +154,10 @@ def _form_values(c: dict) -> dict[str, dict]:
                 "AAT00040": f2["15"], "AAT00050": f2["16"], "AAU00000": f2["17"], "AAV00010": f2["18"],
                 "AAW00010": f2["20"], "AAW00040": f2["23"],
                 "AAR00020": f2["9"], "AAR00030": f2["10"], "AAV00020": f2["19"]}
-    return {"SHA010": vA, "SHB017": v17, "SHB033": v33}
+    out = {"SHA010": vA, "SHB017": v17, "SHB033": v33}
+    if c["input"].get("refund_statement") and refund_statement.needed(c):
+        out[refund_statement.FORM_ID] = refund_statement.form_values(c)[0]   # 還付申告に関する明細書（法人用）
+    return out
 
 
 def _two_tenths_values(c: dict) -> dict[str, dict]:
@@ -320,8 +325,9 @@ def it_values(c: dict, zeimusho_xsd: bytes) -> dict:
 
 def build_xtx(c: dict, zeimusho_xsd: bytes, today: datetime.date, tenpu: dict | None = None) -> bytes:
     proc = procedure(c)
-    forms_of = proc["forms"]
     values = form_values(c)
+    # 還付申告に関する明細書は手続 RSH0020 の帳票の最後（RSH0020-260.xsd・RSH0020-232.xsd の並び）
+    forms_of = tuple(proc["forms"]) + (((refund_statement.FORM_ID, refund_statement.FORM_ID),) if refund_statement.FORM_ID in values else ())
     values[forms_of[0][0]].update(text_values(c))
     it, it_ids = build_it(load_layout(SPEC_SET, f"IT-{proc['key']}"), it_values(c, zeimusho_xsd), {})
     who = "taxpayer" if c["input"].get("individual") else "company"

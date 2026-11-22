@@ -449,3 +449,129 @@ class VerifyFindingsTest(unittest.TestCase):
         raw["two_tenths_checks"]["new_corporation"] = True
         with self.assertRaisesRegex(ShohiOutOfScope, "新設法人"):
             calculate(raw)
+
+
+KANPU = REPO / "tests" / "cases" / "open-yushutsu-kanpu" / "input.json"
+
+
+def kanpu() -> dict:
+    return json.loads(KANPU.read_text(encoding="utf-8"))
+
+
+class RefundStatementTest(unittest.TestCase):
+    """消費税の還付申告に関する明細書（法人用）（SHC015）。架空の法人（オープン輸出株式会社）と国税庁の記載例の数字。"""
+
+    def values(self, raw: dict) -> dict:
+        from opentax.shohi.etax import form_values
+        return form_values(calculate(raw)).get("SHC015")
+
+    def test_refund_case(self):
+        c = calculate(kanpu())
+        self.assertEqual(c["form_1"]["8"], 21_840_000)                         # 控除不足還付税額
+        self.assertEqual(c["warnings"], ["還付申告に関する明細書: 主な課税資産の譲渡等のうち税抜100万円未満の 1 件は書きません"
+                                         "（記載要領は税抜価額100万円以上のもの）"])
+        v = self.values(kanpu())
+        self.assertEqual((v["CIB00010"], v["CIB00020"], v["CIB00040"]), ("1", "1", "2"))
+        self.assertEqual(v["CIC00070"], [60_000, 38_800, 1_200])                # 千円・大きい順・100万円未満は書かない
+        self.assertEqual(v["CIC00060"], ["継続", None, "継続"])
+        self.assertEqual(v["CIC00050"][1], datetime.date(2025, 9, 15))
+        self.assertEqual(v["CIC00140"], [180_000, 120_000])
+        self.assertEqual((v["CIC00200"], v["CIC00220"], v["CIC00230"]), ("1", "2", "2"))
+        self.assertEqual((v["CID00110"], v["CID00210"], v["CID00220"], v["CID00230"]), (20_000, 350_000, 30_000, 320_000))
+        self.assertEqual((v["CID00290"], v["CID00410"]), (60_000, 60_000))
+        self.assertEqual(v["CID00420"], 29_640)                                  # 付表2-3 ⑰ 29,640,000円の千円未満切捨て
+        self.assertEqual(v["CID00495"], ["1234567890123", None])                 # 登録番号は T を除いた13桁
+        self.assertEqual(v["CID00570"], [60_000])
+        self.assertEqual(v["CID00020"], "2")
+
+    def test_nta_example_purchase_detail(self):
+        """国税庁の記載例（houjin_kisairei.pdf 2/2 ページ）の仕入金額等の明細: ①1,000,000 ②120,000・90,000 ⑥60,000 ⑩85,020（千円）。"""
+        raw = kanpu()
+        raw["refund_statement"]["purchases"] = {"goods": {"amount": 1_000_000_000}, "sga": {"amount": 120_000_000, "non_taxable": 90_000_000}}
+        raw["refund_statement"]["assets"] = {"fixed": {"amount": 60_000_000}}
+        raw["refund_statement"]["purchase_tax_total"] = 85_020_000
+        v = self.values(raw)
+        self.assertEqual((v["CID00050"], v["CID00070"], v["CID00090"], v["CID00100"], v["CID00110"]),
+                         (1_000_000, 1_000_000, 120_000, 90_000, 30_000))
+        self.assertEqual((v["CID00210"], v["CID00220"], v["CID00230"]), (1_120_000, 90_000, 1_030_000))
+        self.assertEqual((v["CID00270"], v["CID00290"], v["CID00390"], v["CID00410"]), (60_000, 60_000, 60_000, 60_000))
+        self.assertEqual(v["CID00420"], 85_020)
+        self.assertTrue(any("付表2-3 ⑰ と違います" in w for w in calculate(raw)["warnings"]))
+
+    def test_missing_statement_warns(self):
+        raw = kanpu()
+        del raw["refund_statement"]
+        c = calculate(raw)
+        self.assertTrue(any("refund_statement がない" in w for w in c["warnings"]))
+        self.assertIsNone(self.values(raw))
+
+    def test_not_refund(self):
+        raw = sample()
+        raw["refund_statement"] = kanpu()["refund_statement"]
+        c = calculate(raw)
+        self.assertTrue(any("控除不足還付税額がない" in w for w in c["warnings"]))
+        self.assertIsNone(self.values(raw))
+
+    def test_limits(self):
+        raw = kanpu()
+        raw["refund_statement"]["inventory"] = [{"kind": f"原料{i}", "date": "2025-05-01", "amount": 2_000_000 + i} for i in range(7)]
+        v = self.values(raw)
+        self.assertEqual(len(v["CID00490"]), 5)                                    # 上位5番目まで
+        self.assertTrue(any("上位5番目まで" in w for w in calculate(raw)["warnings"]))
+
+    def test_tax_included_threshold(self):
+        raw = kanpu()
+        raw["refund_statement"]["accounting"] = "tax_included"
+        v = self.values(raw)
+        self.assertEqual(v["CIC00070"], [60_000, 38_800, 1_200])                # 税込み100万円未満（800,000円）は税抜きでも未満
+        self.assertEqual(v["CIC00020"], "1")
+        self.assertTrue(any("税抜価額で100万円以上かは確かめていません" in w for w in calculate(raw)["warnings"]))
+
+    def test_input_errors(self):
+        raw = kanpu()
+        raw["refund_statement"]["sales"][0]["date"] = "2025-06-01"
+        with self.assertRaisesRegex(ShohiInputError, "継続"):
+            calculate(raw)
+        raw = kanpu()
+        raw["refund_statement"]["fixed_assets"][0]["registration_number"] = "T123"
+        with self.assertRaisesRegex(ShohiInputError, "登録番号"):
+            calculate(raw)
+        raw = kanpu()
+        raw["refund_statement"]["sales"][0]["kind"] = "とても長い資産の種類の名前"
+        with self.assertRaisesRegex(ShohiInputError, "10文字まで"):
+            calculate(raw)
+        raw = kanpu()
+        raw["refund_statement"]["reasons"]["other"] = True
+        with self.assertRaisesRegex(ShohiInputError, "文字で書いて"):
+            calculate(raw)
+        raw = kanpu()
+        raw["refund_statement"]["unknown"] = 1
+        with self.assertRaisesRegex(ShohiInputError, "知らない項目キー"):
+            calculate(raw)
+
+    def test_simplified_ignores_statement(self):
+        raw = kani()
+        raw["refund_statement"] = {"reasons": {"exports": True}}
+        self.assertTrue(any("簡易課税の申告には還付申告に関する明細書" in w for w in calculate(raw)["warnings"]))
+
+    def test_validates_with_official_xsd(self):
+        if not (SCHEMA / "19XMLスキーマ" / "shohi" / "SHC015-002.xsd").exists():
+            self.skipTest("公式XSD（消費税の還付申告に関する明細書）がありません")
+        for start, end, key in (("2025-04-01", "2026-03-31", "RSH0020-232"), ("2026-10-01", "2027-09-30", "RSH0020")):
+            raw = kanpu()
+            raw["period"] = {"start": start, "end": end}
+            for r in raw["refund_statement"]["sales"] + raw["refund_statement"]["fixed_assets"]:
+                if r.get("date"):
+                    r["date"] = start
+            xml = api.shohi_export(api.shohi_calculate(raw), SCHEMA, datetime.date(2026, 11, 20))
+            self.assertEqual(api.validate_xtx(xml, SCHEMA, key), [])
+            text = xml.decode("utf-8")
+            self.assertIn('about="#SHC015-1"', text)
+            self.assertIn('<CIA00050 IDREF="NOZEISHA_NM" />', text)
+            self.assertIn("<CID00420>29640</CID00420>", text)
+            self.assertIn("<CIC00060>継続</CIC00060>", text)
+            self.assertLess(text.index("<SHB033"), text.index("<SHC015"))
+        raw = kanpu()
+        del raw["refund_statement"]
+        xml = api.shohi_export(api.shohi_calculate(raw), SCHEMA, datetime.date(2026, 11, 20))
+        self.assertNotIn("SHC015", xml.decode("utf-8"))
