@@ -167,6 +167,9 @@ class CommittedCatalogTest(unittest.TestCase):
                     sha[f["path"]], where[f["path"]] = f["sha256"], files / pkg["name"]
         for form in manifest["forms"]:
             key = form.get("layout", form["form_id"])
+            if form.get("no_field_spec"):
+                self.assertNotIn(key, by_id)
+                continue
             with self.subTest(form=key):
                 if form["field_spec_workbook"] not in where or not (where[form["field_spec_workbook"]] / Path(*form["field_spec_workbook"].split("/"))).exists():
                     self.skipTest(f"{form['field_spec_workbook']} がありません（opentax fetch-spec --set ksk2-2026-08 で取得）")

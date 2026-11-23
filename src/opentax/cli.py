@@ -138,6 +138,8 @@ def _build_catalog(args: argparse.Namespace) -> int:
     forms = []
     manifest_changed = False
     for form in spec.manifest["forms"]:
+        if form.get("no_field_spec"):   # 帳票フィールド仕様書にその版のシートがない帳票（法定資料の HSZ581・HSZ592・HSZ610）
+            continue
         # 消費税の様式（SH）は消費税、総務の様式（SOZ）は総務、所得税の様式（KO）は所得税、相続税の様式（KS）は資産税、法定資料の様式（HS）は法定資料、ほかは法人税の仕様書から探す
         kind = {"SH": "消費", "SO": "総務", "KO": "所得", "KS": "資産", "HS": "法定資料"}.get(form["form_id"][:2], "法人")
         books = [w for w in workbooks if kind in w.name]
@@ -189,8 +191,8 @@ def _build_checks(args: argparse.Namespace) -> int:
 
     tag_forms: dict[str, str] = {}
     variants = {f["layout"] for f in spec.manifest["forms"] if f.get("layout")}   # 同じ帳票の別の版（XMLタグが同じ）は見ない
-    # 所得税の様式（名前空間 shotoku）は XMLタグの番号の付け方が別で、消費税の様式とタグが重なる。法人税の一致チェックには使わない
-    other_ns = {f["form_id"] for f in spec.manifest["forms"] if f.get("stage") == "kojin"}
+    # 所得税の様式（名前空間 shotoku）・法定資料の様式（hoteishiryo）は XMLタグの番号の付け方が別で、ほかの様式とタグが重なる。法人税の一致チェックには使わない
+    other_ns = {f["form_id"] for f in spec.manifest["forms"] if f.get("stage") in ("kojin", "pink")}
     for form in catalog["forms"]:
         if form["form_id"] in variants or form["form_id"] in other_ns:
             continue

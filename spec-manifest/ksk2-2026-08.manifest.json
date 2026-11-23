@@ -4956,7 +4956,8 @@
       "version": "2.0",
       "xsd_documentation_date": "2023-09-05",
       "group": "HSZ592-2-0group",
-      "xsd_sha256": "c0bf463173da5c2d30b1d82b4357505bd23bf7655b0eb9c01df7dd92db5be77c"
+      "xsd_sha256": "c0bf463173da5c2d30b1d82b4357505bd23bf7655b0eb9c01df7dd92db5be77c",
+      "no_field_spec": "法定資料の帳票フィールド仕様書（Ver3x・Ver6x）にこの版のシートがない。欄の名前は XSD の appinfo による"
     },
     {
       "form_id": "HSZ601",
@@ -4982,7 +4983,8 @@
       "version": "5.0",
       "xsd_documentation_date": "2020-09-09",
       "group": "HSZ581-5-0group",
-      "xsd_sha256": "83a7f465a680883a21d543bdd1a09dc8c5e99037f01c0f686e2bfe4fc5548d5d"
+      "xsd_sha256": "83a7f465a680883a21d543bdd1a09dc8c5e99037f01c0f686e2bfe4fc5548d5d",
+      "no_field_spec": "法定資料の帳票フィールド仕様書（Ver3x・Ver6x）にこの版のシートがない。欄の名前は XSD の appinfo による"
     },
     {
       "form_id": "HSZ610",
@@ -4994,7 +4996,8 @@
       "version": "4.0",
       "xsd_documentation_date": "2018-11-13",
       "group": "HSZ610-4-0group",
-      "xsd_sha256": "aec36ffcac61c2e077e49f2d55e8166d7a5435183e294690ff20caff1170ae3d"
+      "xsd_sha256": "aec36ffcac61c2e077e49f2d55e8166d7a5435183e294690ff20caff1170ae3d",
+      "no_field_spec": "法定資料の帳票フィールド仕様書（Ver3x・Ver6x）にこの版のシートがない。欄の名前は XSD の appinfo による"
     }
   ]
 }
