@@ -15,6 +15,7 @@ import csv
 import datetime
 import io
 import json
+import re
 from pathlib import Path
 
 FORMAT = "opentax-kaikei/1"
@@ -23,6 +24,7 @@ CLASSES = ("資産", "負債", "純資産", "売上", "売上原価", "販管費
 CREDIT_CLASSES = {"負債", "純資産", "売上", "営業外収益", "特別利益"}
 PL_CLASSES = set(CLASSES[3:])
 AUTO_DEP = "depreciation"
+NON_DEPRECIABLE = ("土地", "借地権", "建設仮勘定", "書画骨とう", "電話加入権")
 
 
 class KaikeiError(ValueError):
@@ -33,10 +35,16 @@ def _date(v) -> datetime.date:
     if isinstance(v, datetime.date):
         return v
     s = str(v).strip().replace("/", "-").replace(".", "-")
-    if len(s) == 8 and s.isdigit():
-        return datetime.date(int(s[:4]), int(s[4:6]), int(s[6:]))
-    y, m, d = s.split("-")[:3]
-    return datetime.date(int(y), int(m), int(d))
+    try:
+        if len(s) == 8 and s.isdigit():
+            return datetime.date(int(s[:4]), int(s[4:6]), int(s[6:]))
+        y, m, d = s.split("-")[:3]
+        return datetime.date(int(y), int(m), int(d))
+    except (ValueError, TypeError):
+        raise KaikeiError(f"日付が読めません（{v}）") from None
+
+
+_DIGITS = re.compile(r"-?[0-9]+")
 
 
 def _int(v, where: str) -> int:
@@ -45,7 +53,7 @@ def _int(v, where: str) -> int:
     if isinstance(v, int):
         return v
     s = str(v).strip().replace(",", "").replace("円", "")
-    if not s.lstrip("-").isdigit():
+    if not _DIGITS.fullmatch(s):
         raise KaikeiError(f"{where}: 金額は整数（円）で入れてください（{v}）")
     return int(s)
 
@@ -56,16 +64,36 @@ def default_accounts() -> list[dict]:
 
 def chart(book: dict) -> dict[str, dict]:
     """科目名 → {code, name, class, credit（貸方が正の向き）}。既定の一覧に帳簿の accounts を重ねる。"""
+    from ..red.uchiwake import _TOTAL_ROW
     out: dict[str, dict] = {}
+    minus = _minus_cogs()
     for a in default_accounts() + list(book.get("accounts") or []):
-        name = a["name"].replace(" ", "").replace("　", "")
+        name = _name(a.get("name"))
+        if not name:
+            raise KaikeiError("科目の name がありません")
         if a.get("class") not in CLASSES:
             raise KaikeiError(f"科目「{name}」の区分は {'・'.join(CLASSES)} のどれかにしてください")
-        credit = a.get("credit")
-        if credit is None:
-            credit = a["class"] in CREDIT_CLASSES
-        out[name] = {"code": str(a.get("code") or ""), "name": name, "class": a["class"], "credit": bool(credit)}
+        code = str(a.get("code") or "").strip()
+        if not code:          # 残高試算表を読む側（red.uchiwake）はコードのない行を合計の行とみて飛ばす
+            raise KaikeiError(f"科目「{name}」に科目コード（code）を入れてください")
+        if _TOTAL_ROW.search(name):
+            raise KaikeiError(f"科目「{name}」は合計の行と見分けがつかない名前です（合計・小計・計で終わる名前は使えません）")
+        # 貸方が正の向きの科目は、決算書・仕訳帳の読み取り（kessan・journal）と同じ決まりで区分と科目名から決める
+        credit = a["class"] in CREDIT_CLASSES or (a["class"] == "売上原価" and name in minus)
+        if "credit" in a and bool(a["credit"]) != credit:
+            raise KaikeiError(f"科目「{name}」の credit は区分から決まります（{a['class']}は{'貸方' if credit else '借方'}）。"
+                              "評価勘定（貸倒引当金・減価償却累計額など）は使えません（減価償却は直接法）")
+        out[name] = {"code": code, "name": name, "class": a["class"], "credit": credit}
     return out
+
+
+def _name(v) -> str:
+    return str(v or "").replace(" ", "").replace("　", "")
+
+
+def _minus_cogs() -> set:
+    from ..red import gaikyo as g
+    return set(g.load_mapping()["items"]["IAI01435"]["accounts"])
 
 
 def new_book(company: str, start, end, kind: str = "法人") -> dict:
@@ -84,21 +112,18 @@ def _lines(e: dict, where: str) -> list[dict]:
             side = ln.get("side")
             if side not in ("dr", "cr", "借方", "貸方"):
                 raise KaikeiError(f"{where} {i}行目: side は dr（借方）か cr（貸方）にしてください")
-            rows.append({"side": "dr" if side in ("dr", "借方") else "cr", "account": str(ln.get("account", "")).replace(" ", "").replace("　", ""),
+            rows.append({"side": "dr" if side in ("dr", "借方") else "cr", "account": _name(ln.get("account")),
                          "amount": _int(ln.get("amount"), f"{where} {i}行目"), "memo": ln.get("memo", "")})
         return rows
     amt = _int(e.get("amount"), where)
-    return [{"side": "dr", "account": str(e.get("dr", "")).strip(), "amount": amt, "memo": ""},
-            {"side": "cr", "account": str(e.get("cr", "")).strip(), "amount": amt, "memo": ""}]
+    return [{"side": "dr", "account": _name(e.get("dr")), "amount": amt, "memo": ""},
+            {"side": "cr", "account": _name(e.get("cr")), "amount": amt, "memo": ""}]
 
 
 def entries(book: dict) -> list[dict]:
     """日付順の仕訳（番号つき）。各仕訳 {no, date, memo, auto, lines}。誤りがあれば KaikeiError。"""
     ch = chart(book)
-    p = book["period"]
-    start, end = _date(p["start"]), _date(p["end"])
-    if start > end:
-        raise KaikeiError("会計期間の開始が終了より後です")
+    start, end = period(book)
     out = []
     for i, e in enumerate(book.get("entries") or [], 1):
         where = f"仕訳{e.get('no', i)}"
@@ -126,13 +151,40 @@ def entries(book: dict) -> list[dict]:
     return out
 
 
+def period(book: dict) -> tuple:
+    """会計期間。法人は1年以内（法人税法第13条）、個人は暦年（開業の年は開業の日から12月31日まで）。"""
+    p = book.get("period") or {}
+    if not (p.get("start") and p.get("end")):
+        raise KaikeiError("period（start・end）を入れてください")
+    start, end = _date(p["start"]), _date(p["end"])
+    if start > end:
+        raise KaikeiError("会計期間の開始が終了より後です")
+    kind = (book.get("company") or {}).get("kind", "法人")
+    if kind not in ("法人", "個人"):
+        raise KaikeiError("company.kind は 法人 か 個人 にしてください")
+    if kind == "個人" and end != datetime.date(start.year, 12, 31):
+        raise KaikeiError("個人の会計期間は暦年（開業の年は開業の日から）12月31日までにしてください")
+    if kind == "法人" and end >= _years_later(start, 1):
+        raise KaikeiError("法人の事業年度は1年を超えられません（法人税法第13条）")
+    return start, end
+
+
+def _years_later(d: datetime.date, n: int) -> datetime.date:
+    try:
+        return d.replace(year=d.year + n)
+    except ValueError:
+        return d.replace(year=d.year + n, month=3, day=1)
+
+
 def _opening(book: dict, ch: dict) -> dict[str, int]:
     """期首残高（科目の正の向き）。借方の向きの合計と貸方の向きの合計が合わなければ止める。"""
     op = {}
     for name, v in (book.get("opening") or {}).items():
-        name = name.replace(" ", "").replace("　", "")
+        name = _name(name)
         if name not in ch:
             raise KaikeiError(f"期首残高: 科目「{name}」がありません")
+        if name in op:
+            raise KaikeiError(f"期首残高: 科目「{name}」が2回あります")
         if ch[name]["class"] in PL_CLASSES:
             raise KaikeiError(f"期首残高: 損益の科目「{name}」に期首残高は入れません")
         op[name] = _int(v, f"期首残高 {name}")
@@ -168,12 +220,12 @@ def trial_balance(book: dict) -> dict:
 def ledger(book: dict, account: str) -> list[dict]:
     """総勘定元帳（1科目）。行: {date, no, memo, counter（相手科目。複数なら「諸口」）, debit, credit, balance}。"""
     ch = chart(book)
-    account = account.replace(" ", "").replace("　", "")
+    account = _name(account)
     if account not in ch:
         raise KaikeiError(f"科目「{account}」がありません")
     credit = ch[account]["credit"]
     bal = _opening(book, ch).get(account, 0)
-    rows = [{"date": _date(book["period"]["start"]), "no": "", "memo": "前期繰越", "counter": "", "debit": 0, "credit": 0, "balance": bal}]
+    rows = [{"date": period(book)[0], "no": "", "memo": "前期繰越", "counter": "", "debit": 0, "credit": 0, "balance": bal}]
     for e in entries(book):
         mine = [ln for ln in e["lines"] if ln["account"] == account]
         if not mine:
@@ -191,8 +243,7 @@ def ledger(book: dict, account: str) -> list[dict]:
 def monthly(book: dict) -> dict:
     """損益の科目の月ごとの発生額（科目の正の向き）。{"months": [(年, 月)…], "rows": {科目: {(年, 月): 額}}}"""
     ch = chart(book)
-    p = book["period"]
-    start, end = _date(p["start"]), _date(p["end"])
+    start, end = period(book)
     months, (y, m) = [], (start.year, start.month)
     while (y, m) <= (end.year, end.month):
         months.append((y, m))
@@ -218,17 +269,23 @@ def depreciation(book: dict) -> dict:
     償却額は、amount がなければ償却限度額（法人）・償却費（個人）とする。"""
     from .. import depreciation as dep
     ch = chart(book)
-    p = book["period"]
-    start, end = _date(p["start"]), _date(p["end"])
+    start, end = period(book)
     individual = (book.get("company") or {}).get("kind") == "個人"
+    # 個人の償却費は年（1月1日〜12月31日）の月数で按分する（所得税法施行令第132条）。開業の年も年の初めから数える
+    calc_start = datetime.date(end.year, 1, 1) if individual else start
     rows, notes = [], []
     for i, a in enumerate(book.get("assets") or [], 1):
         label = a.get("name") or f"{i}件目"
+        if not a.get("method"):
+            raise KaikeiError(f"固定資産 {label}: method（償却方法）を入れてください")
+        if any(w in (a.get("kind") or "") + label for w in NON_DEPRECIABLE):
+            raise KaikeiError(f"固定資産 {label}: 土地・借地権・建設仮勘定などは減価償却資産ではありません（法人税法第2条第23号・同施行令第13条）")
         cost = _int(a.get("cost"), f"固定資産 {label} の取得価額")
-        acquired = _date(a["acquired"])
+        acquired = _date(a.get("acquired"))
+        in_service = _date(a.get("in_service") or acquired)
         if acquired > end:
             raise KaikeiError(f"固定資産 {label}: 取得日が期末より後です")
-        account = a.get("account") or _asset_account(a)
+        account = _name(a.get("account")) or _asset_account(a)
         if account not in ch or ch[account]["class"] != "資産":
             raise KaikeiError(f"固定資産 {label}: 資産の科目「{account}」がありません（account に資産の区分の科目を入れてください）")
         new = acquired >= start
@@ -239,24 +296,38 @@ def depreciation(book: dict) -> dict:
         else:
             book_begin = _int(a["book_begin"], f"固定資産 {label} の期首帳簿価額")
         prior_excess = 0 if individual else _int(a.get("prior_excess", 0), f"固定資産 {label} の償却超過額")
-        tax_book_begin = min(book_begin + prior_excess, cost)
+        if not 0 <= book_begin <= cost or prior_excess < 0 or book_begin + prior_excess > cost:
+            raise KaikeiError(f"固定資産 {label}: 期首帳簿価額（＋前期繰越の償却超過額）は0以上・取得価額以下にしてください")
+        intangible = dep.is_intangible(a)
+        room = max(book_begin - (0 if intangible else 1), 0)        # 帳簿にも備忘価額1円を残す（無形は0円まで）
+        life = a.get("useful_life") or a.get("life")
+        args = {**a, "useful_life": life, "cost": cost, "acquired": str(acquired), "in_service": str(in_service),
+                "tax_book_begin": book_begin + prior_excess}
         try:
-            c = dep.compute({**a, "cost": cost, "tax_book_begin": tax_book_begin}, start, end, individual=individual)
+            c = dep.compute(args, calc_start, end, individual=individual)
         except dep.DepreciationError as e:
             if a.get("amount") is None:
                 raise KaikeiError(f"固定資産 {label}: {e}（償却額を決めて amount に入れれば仕訳は作れます）") from None
-            c = {"limit": None, "basis": f"計算の対象外（{e}）", "months": None, "notes": []}
-        amount = _int(a["amount"], f"固定資産 {label} の償却額") if a.get("amount") is not None else c["limit"]
-        if amount > book_begin:
-            raise KaikeiError(f"固定資産 {label}: 償却額 {amount:,}円 が帳簿価額 {book_begin:,}円 を超えます")
+            c = {"limit": None, "basis": f"計算の対象外（{e}）", "months": None, "notes": [], "revised_cost": None}
+        if a.get("amount") is not None:
+            amount = _int(a["amount"], f"固定資産 {label} の償却額")
+            if not 0 <= amount <= room:
+                raise KaikeiError(f"固定資産 {label}: 償却額 {amount:,}円 は0以上・{room:,}円（帳簿価額から備忘価額を引いた額）以下にしてください")
+        else:
+            amount = min(c["limit"], room)
+            if amount < c["limit"]:
+                notes.append(f"{label}: 帳簿価額が備忘価額に達するので償却額を {amount:,}円 にしました（償却限度額 {c['limit']:,}円）")
         notes += [f"{label}: {n}" for n in c["notes"]]
-        if c["limit"] is not None and amount > c["limit"] and not individual:
-            notes.append(f"{label}: 償却額 {amount:,}円 が償却限度額 {c['limit']:,}円 を超えます（超える分は別表四で加算）")
-        rows.append({"name": label, "kind": a.get("kind", ""), "method": a["method"], "useful_life": a.get("useful_life"),
-                     "cost": cost, "acquired": str(acquired), "in_service": str(a.get("in_service") or acquired), "account": account,
+        if c["limit"] is not None and amount != c["limit"] and a.get("amount") is not None:
+            if individual:
+                notes.append(f"{label}: 個人の償却費は計算額 {c['limit']:,}円 です（所得税法第49条第1項。任意の額にはできません）")
+            elif amount > c["limit"]:
+                notes.append(f"{label}: 償却額 {amount:,}円 が償却限度額 {c['limit']:,}円 を超えます（超える分は別表四で加算）")
+        rows.append({"name": label, "kind": a.get("kind", ""), "method": a["method"], "useful_life": life,
+                     "cost": cost, "acquired": str(acquired), "in_service": str(in_service), "account": account,
                      "book_begin": book_begin if not new else 0, "base": book_begin, "limit": c["limit"], "amount": amount,
                      "book_end": book_begin - amount, "basis": c["basis"], "months": c["months"], "prior_excess": prior_excess,
-                     "new": new})
+                     "new": new, "revised_cost": a.get("revised_cost") or c.get("revised_cost"), "intangible": a.get("intangible")})
     return {"rows": rows, "notes": notes, "individual": individual}
 
 
@@ -288,9 +359,13 @@ def red_depreciation(book: dict) -> list[dict]:
     """固定資産台帳を、法人税の入力の depreciation（別表十六(一)(二)）の形にする。"""
     out = []
     for r in depreciation(book)["rows"]:
-        out.append({"method": r["method"], "kind": r["kind"], "name": r["name"], "useful_life": r["useful_life"], "cost": r["cost"],
-                    "acquired": r["acquired"], "in_service": r["in_service"], "book_end": r["book_end"], "expensed": r["amount"],
-                    "prior_excess": r["prior_excess"]})
+        row = {"method": r["method"], "kind": r["kind"], "name": r["name"], "useful_life": r["useful_life"], "cost": r["cost"],
+               "acquired": r["acquired"], "in_service": r["in_service"], "book_end": r["book_end"], "expensed": r["amount"],
+               "prior_excess": r["prior_excess"]}
+        for k in ("revised_cost", "intangible"):
+            if r.get(k):
+                row[k] = r[k]
+        out.append(row)
     return out
 
 

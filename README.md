@@ -129,6 +129,16 @@ opentax collect <フォルダ> --task 法人|個人|相続|宿泊税|事業所�
 | 年末調整の入力（opentax-nencho/1） | 年調で必須 | 扶養控除等申告書・基礎控除申告書・保険料控除申告書・住宅借入金等特別控除申告書（写真は AI で読む） |
 | 給与の記録 | あれば | OpenTax の給与の記録（1年分の給与・徴収税額・社会保険料を年末調整に使う） |
 
+**PURPLE**（会計・コマンドで使えます）
+
+| 書類 | 必須／あれば | どこで手に入るか |
+|---|---|---|
+| 帳簿（opentax-kaikei/1 の JSON） | 必須 | `opentax kaikei new` で作り、仕訳（複合仕訳も）・期首残高・固定資産を入れる。見本 [tests/cases/kaikei-sample/book.json](tests/cases/kaikei-sample/book.json)（架空の法人） |
+| 前期の決算書・固定資産台帳 | 2期目以降 | 期首残高と、前期以前に取得した資産の期首帳簿価額（前期繰越の償却超過額も） |
+
+仕訳から総勘定元帳・残高試算表を作り、固定資産台帳から当期の減価償却費（耐用年数省令の償却率）を計算して仕訳まで自動で作ります。
+借方と貸方が合わない仕訳・知らない科目・期間外の日付は止めます。書き出した残高試算表と減価償却の明細は、そのまま申告書一式（RED・BLACK）に使えます。
+
 **PLATINUM**（全部入り・税理士事務所向け・一部使えます）
 
 | 書類 | 必須／あれば | どこで手に入るか |
@@ -269,6 +279,8 @@ opentax intake <ファイル…> -o 下書き.json   # 読み取り層: ファ�
 opentax kyuyo tests/cases/kyuyo-sample/kyuyo_input.json --report 給与明細.html   # 給与計算（PINK）
 opentax nencho tests/cases/nencho-r08/input.json -o nencho.xtx --report 年調.html   # 年末調整・源泉徴収票・法定調書合計表（PINK）
 opentax hoken tests/cases/hoken-r08/input.json --report 保険料控除申告書.html --pdf 保険料控除申告書.pdf   # 給与所得者の保険料控除申告書 令和8年分（PINK）
+opentax kaikei report tests/cases/kaikei-sample/book.json -o 帳簿一式.html   # 会計（PURPLE）: 残高試算表・固定資産台帳・決算書・総勘定元帳・仕訳帳
+opentax kaikei export tests/cases/kaikei-sample/book.json -o 書き出し/        # 残高試算表.csv（report --balance へ）・減価償却_depreciation.json（別表十六へ）ほか
 opentax jigyosho tests/cases/jigyosho-sample/input.json --report 事業所税.html   # 事業所税（GREEN）
 opentax shukuhaku tests/cases/shukuhaku-nagano/meisai_2026-06.csv --facility tests/cases/shukuhaku-nagano/shisetsu.json --month 2026-06 --report 宿泊税.html   # 宿泊税・長野県（GREEN）
 ```

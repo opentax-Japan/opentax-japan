@@ -106,12 +106,89 @@ class KaikeiTest(unittest.TestCase):
     def test_individual(self):
         b = self.book()
         b["company"]["kind"] = "個人"
+        b["period"] = {"start": "2026-01-01", "end": "2026-12-31"}
+        b["entries"] = [e for e in b["entries"] if e["date"] <= "2026-12-31"]
         b["opening"] = {"普通預金": 1_000_000, "車両運搬具": 1_334_667, "資本金": 2_334_667}
         b["entries"] = [e for e in b["entries"] if e.get("no") != 5]
         rows = {r["name"]: r for r in kaikei.depreciation(b)["rows"]}
         # 個人は1円未満切り上げ（所得税のタックスアンサーの計算例）: 444,444.1 → 444,445
         self.assertEqual(rows["営業車"]["amount"], 444_445)
         self.assertNotIn("<h2>決算書</h2>", report.build(b))
+
+    # --- 別の検証（2026-12-18）の指摘 ---
+    def test_account_needs_code_and_no_total_name(self):
+        b = self.book()
+        b["accounts"].append({"name": "研修費", "class": "販管費"})
+        with self.assertRaisesRegex(kaikei.KaikeiError, "科目コード"):
+            kaikei.chart(b)
+        b = self.book()
+        b["accounts"].append({"code": "690", "name": "その他経費合計", "class": "販管費"})
+        with self.assertRaisesRegex(kaikei.KaikeiError, "合計"):
+            kaikei.chart(b)
+
+    def test_credit_follows_class(self):
+        b = self.book()
+        b["accounts"].append({"code": "599", "name": "期末製品棚卸高", "class": "売上原価"})
+        b["entries"].append({"date": "2027-03-31", "dr": "商品", "cr": "期末製品棚卸高", "amount": 7000})
+        b = kaikei.with_depreciation(b)
+        self.assertEqual({r["name"]: r["closing"] for r in kaikei.trial_balance(b)["rows"]}["期末製品棚卸高"], 7000)
+        accs = {a.name: a.balance for a in uchiwake.parse_balance(kaikei.balance_csv(b))}
+        self.assertEqual(accs["期末製品棚卸高"], 7000)
+        b = self.book()
+        b["accounts"].append({"code": "199", "name": "貸倒引当金", "class": "資産", "credit": True})
+        with self.assertRaisesRegex(kaikei.KaikeiError, "評価勘定"):
+            kaikei.chart(b)
+
+    def test_individual_calendar_year_proration(self):
+        b = {"format": kaikei.FORMAT, "company": {"name": "x", "kind": "個人"}, "period": {"start": "2026-07-01", "end": "2026-12-31"},
+             "opening": {}, "entries": [{"date": "2026-07-01", "dr": "工具器具備品", "cr": "普通預金", "amount": 1_000_000}],
+             "accounts": [], "assets": [{"name": "機械", "method": "定額法", "useful_life": 5, "cost": 1_000_000, "acquired": "2026-07-01",
+                                         "account": "工具器具備品"}]}
+        # 所得税法施行令第132条: 1,000,000×0.200×6/12
+        self.assertEqual(kaikei.depreciation(b)["rows"][0]["amount"], 100_000)
+        b["period"] = {"start": "2026-04-01", "end": "2027-03-31"}
+        with self.assertRaisesRegex(kaikei.KaikeiError, "暦年"):
+            kaikei.depreciation(b)
+
+    def test_corporate_period_over_one_year(self):
+        b = self.book()
+        b["period"]["end"] = "2027-04-01"
+        with self.assertRaisesRegex(kaikei.KaikeiError, "1年"):
+            kaikei.entries(b)
+
+    def test_prior_excess_keeps_memo_value(self):
+        b = self.book()
+        b["assets"] = [{"name": "器具", "method": "定額法", "useful_life": 5, "cost": 1_000_000, "acquired": "2020-04-01",
+                        "book_begin": 50_000, "prior_excess": 150_000, "account": "工具器具備品"}]
+        b["opening"]["工具器具備品"] = 50_000
+        b["opening"]["繰越利益剰余金"] += 50_000
+        r = kaikei.depreciation(b)["rows"][0]
+        self.assertEqual((r["amount"], r["book_end"]), (49_999, 1))
+        with self.assertRaisesRegex(kaikei.KaikeiError, "取得価額以下"):
+            b["assets"][0]["book_begin"] = 1_500_000
+            kaikei.depreciation(b)
+
+    def test_land_and_bad_dates_stop(self):
+        b = self.book()
+        b["assets"].append({"name": "駐車場", "kind": "土地", "method": "定額法", "useful_life": 10, "cost": 100_000, "acquired": "2026-05-01"})
+        with self.assertRaisesRegex(kaikei.KaikeiError, "減価償却資産ではありません"):
+            kaikei.depreciation(b)
+        b = self.book()
+        b["assets"][1]["acquired"] = "2026/13/01"
+        with self.assertRaisesRegex(kaikei.KaikeiError, "日付"):
+            kaikei.depreciation(b)
+        b = self.book()
+        b["entries"][0]["amount"] = "--5"
+        with self.assertRaisesRegex(kaikei.KaikeiError, "整数"):
+            kaikei.entries(b)
+
+    def test_red_rows_go_through_schedule_16(self):
+        from opentax.red import calculate
+        rows = kaikei.red_depreciation(self.book())
+        data = {"fiscal_period": {"start": __import__("datetime").date(2026, 4, 1), "end": __import__("datetime").date(2027, 3, 31)},
+                "depreciation": rows}
+        s16 = calculate.schedule_16(data)
+        self.assertEqual((s16["excess"], s16["allowed"]), (0, 0))
 
 
 if __name__ == "__main__":

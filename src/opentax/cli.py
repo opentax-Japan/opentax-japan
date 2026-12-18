@@ -1099,14 +1099,17 @@ def _kaikei(args) -> int:
             Path(args.output).write_text(kr.build(book, make_depreciation=False), encoding="utf-8", newline="\n")
             print(f"帳簿一式を書き出しました: {args.output}")
             return 0
+        for c in kk.asset_check(book) + kk.class_check(book):
+            print("確かめて: " + c)
         out = Path(args.output)
         out.mkdir(parents=True, exist_ok=True)
         (out / "残高試算表.csv").write_bytes(kk.balance_csv(book))
         (out / "月次推移表.csv").write_bytes(kk.trend_csv(book))
         (out / "仕訳帳.csv").write_bytes(kk.journal_csv(book))
         import json as _json
-        (out / "減価償却_depreciation.json").write_text(_json.dumps(kk.red_depreciation(book), ensure_ascii=False, indent=1) + "\n",
-                                                     encoding="utf-8", newline="\n")
+        if (book.get("company") or {}).get("kind") != "個人":
+            (out / "減価償却_depreciation.json").write_text(_json.dumps(kk.red_depreciation(book), ensure_ascii=False, indent=1) + "\n",
+                                                         encoding="utf-8", newline="\n")
         print(f"書き出しました: {out}（残高試算表.csv は opentax report --balance、減価償却_depreciation.json は法人税の入力の depreciation へ）")
         return 0
     except kk.KaikeiError as e:
