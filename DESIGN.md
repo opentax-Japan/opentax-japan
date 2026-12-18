@@ -2250,7 +2250,7 @@ YELLOW＝消費税（2026-11-22 利用者の決定）。今は `opentax shohi`�
 - まだのもの: 支払方法、署名がないときの「未検証」表示、経産省の標準電子レシートの項目との対応づけ、署名（Ed25519）、入口（easy）で写真から QR を先に読むこと、
   集計を YELLOW の入力（purchases・non_invoice_purchases）へ渡すこと、税抜（incl 0）の書類を作る画面。
 
-## 37. OpenTax 会計（仕訳入力から決算書・別表まで。2026-12-18 利用者「OpenTax 会計を作って」）
+## 37. OpenTax PURPLE＝会計（2026-12-18 利用者「紫で行こう」。仕訳入力から決算書・別表まで。2026-12-18 利用者「OpenTax 会計を作って」）
 
 - 目的: 会計ソフトを使わずに、仕訳 → 総勘定元帳 → 残高試算表 → 固定資産台帳（減価償却の仕訳を自動で作る） → 決算書 → 別表（申告書一式）まで一続きにする。
 - 帳簿は1つの JSON（`opentax-kaikei/1`。見本 tests/cases/kaikei-sample/book.json は架空の法人）。company（name・kind＝法人|個人）・period（start・end）・

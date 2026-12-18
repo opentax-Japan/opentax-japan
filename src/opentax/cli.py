@@ -948,7 +948,7 @@ def main(argv: list[str] | None = None) -> int:
     kg.add_argument("--grid", help="試算表の進捗表（関与先×12か月）を HTML で書き出す")
     kg.add_argument("--today", help="残り日数の基準の日 YYYY-MM-DD（省略は今日）")
 
-    kk = sub.add_parser("kaikei", help="OpenTax 会計: 帳簿（opentax-kaikei/1 の JSON）から残高試算表・元帳・固定資産台帳（減価償却の仕訳）・決算書を作る（DESIGN §37）")
+    kk = sub.add_parser("kaikei", help="OpenTax PURPLE（会計）: 帳簿（opentax-kaikei/1 の JSON）から残高試算表・元帳・固定資産台帳（減価償却の仕訳）・決算書を作る（DESIGN §37）")
     kk.add_argument("action", choices=["new", "check", "report", "export"],
                     help="new: 空の帳簿を作る／check: 貸借・科目・期間を確かめる／report: 帳簿一式の HTML／export: 申告書一式へ渡すファイル")
     kk.add_argument("book", help="帳簿の JSON")
