@@ -1099,8 +1099,14 @@ def _kaikei(args) -> int:
             Path(args.output).write_text(kr.build(book, make_depreciation=False), encoding="utf-8", newline="\n")
             print(f"帳簿一式を書き出しました: {args.output}")
             return 0
-        for c in kk.asset_check(book) + kk.class_check(book):
+        for c in kk.asset_check(book):
             print("確かめて: " + c)
+        wrong = kk.class_check(book)
+        if wrong:                     # 区分が食い違うと、読む側で決算書・申告書の数字がずれるので書き出さない
+            for c in wrong:
+                print("区分の食い違い: " + c)
+            print("書き出しませんでした。科目名を決算書の区分に合う名前にするか、区分を直してください")
+            return 1
         out = Path(args.output)
         out.mkdir(parents=True, exist_ok=True)
         (out / "残高試算表.csv").write_bytes(kk.balance_csv(book))

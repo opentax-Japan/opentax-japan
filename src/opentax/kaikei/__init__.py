@@ -68,6 +68,8 @@ def chart(book: dict) -> dict[str, dict]:
     out: dict[str, dict] = {}
     minus = _minus_cogs()
     for a in default_accounts() + list(book.get("accounts") or []):
+        if not isinstance(a, dict):
+            raise KaikeiError(f"accounts の中身は科目（name・code・class）にしてください（{a}）")
         name = _name(a.get("name"))
         if not name:
             raise KaikeiError("科目の name がありません")
@@ -278,7 +280,7 @@ def depreciation(book: dict) -> dict:
         label = a.get("name") or f"{i}件目"
         if not a.get("method"):
             raise KaikeiError(f"固定資産 {label}: method（償却方法）を入れてください")
-        if any(w in (a.get("kind") or "") + label for w in NON_DEPRECIABLE):
+        if any(w in (a.get("kind") or "") for w in NON_DEPRECIABLE):
             raise KaikeiError(f"固定資産 {label}: 土地・借地権・建設仮勘定などは減価償却資産ではありません（法人税法第2条第23号・同施行令第13条）")
         cost = _int(a.get("cost"), f"固定資産 {label} の取得価額")
         acquired = _date(a.get("acquired"))
@@ -301,6 +303,8 @@ def depreciation(book: dict) -> dict:
         intangible = dep.is_intangible(a)
         room = max(book_begin - (0 if intangible else 1), 0)        # 帳簿にも備忘価額1円を残す（無形は0円まで）
         life = a.get("useful_life") or a.get("life")
+        if life is not None:
+            life = _int(life, f"固定資産 {label} の耐用年数")
         args = {**a, "useful_life": life, "cost": cost, "acquired": str(acquired), "in_service": str(in_service),
                 "tax_book_begin": book_begin + prior_excess}
         try:
@@ -338,7 +342,7 @@ def _asset_account(a: dict) -> str:
                        ("備品", "工具器具備品"), ("ソフト", "ソフトウェア")):
         if words in kind:
             return acc
-    return "工具器具備品"
+    raise KaikeiError(f"固定資産 {a.get('name') or ''}: 種類「{kind}」から資産の科目が決まりません。account に資産の科目を入れてください")
 
 
 def with_depreciation(book: dict) -> dict:

@@ -190,6 +190,16 @@ class KaikeiTest(unittest.TestCase):
         s16 = calculate.schedule_16(data)
         self.assertEqual((s16["excess"], s16["allowed"]), (0, 0))
 
+    def test_names_and_unknown_kind(self):
+        b = self.book()
+        b["assets"][1]["name"] = "借地権上の倉庫の備品"
+        self.assertEqual(kaikei.depreciation(b)["rows"][1]["amount"], 75_000)   # 止めるのは種類（kind）だけ
+        b = self.book()
+        b["assets"][1].pop("account")
+        b["assets"][1]["kind"] = "船舶"
+        with self.assertRaisesRegex(kaikei.KaikeiError, "account"):
+            kaikei.depreciation(b)
+
 
 if __name__ == "__main__":
     unittest.main()
