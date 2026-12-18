@@ -948,12 +948,23 @@ def main(argv: list[str] | None = None) -> int:
     kg.add_argument("--grid", help="試算表の進捗表（関与先×12か月）を HTML で書き出す")
     kg.add_argument("--today", help="残り日数の基準の日 YYYY-MM-DD（省略は今日）")
 
+    kk = sub.add_parser("kaikei", help="OpenTax 会計: 帳簿（opentax-kaikei/1 の JSON）から残高試算表・元帳・固定資産台帳（減価償却の仕訳）・決算書を作る（DESIGN §37）")
+    kk.add_argument("action", choices=["new", "check", "report", "export"],
+                    help="new: 空の帳簿を作る／check: 貸借・科目・期間を確かめる／report: 帳簿一式の HTML／export: 申告書一式へ渡すファイル")
+    kk.add_argument("book", help="帳簿の JSON")
+    kk.add_argument("-o", "--output", help="report の HTML・export の書き出し先フォルダ")
+    kk.add_argument("--company", help="new: 会社名（屋号）")
+    kk.add_argument("--start", help="new: 会計期間の開始 YYYY-MM-DD")
+    kk.add_argument("--end", help="new: 会計期間の終了 YYYY-MM-DD")
+    kk.add_argument("--kind", default="法人", choices=["法人", "個人"], help="new: 法人か個人か")
+    kk.add_argument("--no-depreciation", action="store_true", help="減価償却の仕訳を自動で作らない")
+
     rc = sub.add_parser("receipt", help="OpenTax YELLOW: インボイス・レシート・領収書の QR（opentax-receipt/1。DESIGN §36）を作る・読んで合計する")
     rc.add_argument("action", choices=["make", "sum"], help="make: 書類の JSON から QR に入れる文字列を出す／sum: 読んだ QR の文字列（1行1枚）を税率・登録番号の有無ごとに合計する")
     rc.add_argument("file", help="make は書類の JSON（make の引数と同じキー）、sum は QR を読んだ文字列のテキスト（1行1枚）")
 
     args = parser.parse_args(argv)
-    command = {"receipt": _receipt, "kigen": _kigen, "fudosan-chosho": _fudosan_chosho, "compare": _compare, "collect": _collect, "intake": _intake, "fetch-spec": _fetch_spec, "build-layout": _build_layout, "build-catalog": _build_catalog,
+    command = {"kaikei": _kaikei, "receipt": _receipt, "kigen": _kigen, "fudosan-chosho": _fudosan_chosho, "compare": _compare, "collect": _collect, "intake": _intake, "fetch-spec": _fetch_spec, "build-layout": _build_layout, "build-catalog": _build_catalog,
                "build-checks": _build_checks, "calculate": _calculate, "export-etax": _export_etax,
                "local-tax": _local_tax, "shohi": _shohi, "kojin": _kojin, "report": _report,
                "jigyosho": _jigyosho, "shukuhaku": _shukuhaku, "souzoku": _souzoku, "nencho": _nencho, "hoken": _hoken, "kyuyo": _kyuyo}[args.command]
@@ -1053,6 +1064,54 @@ def _intake(args) -> int:
         Path(args.output).write_text(json.dumps(r, ensure_ascii=False, indent=2, default=str), encoding="utf-8", newline="\n")
         print(f"書き出しました: {args.output}")
     return 0
+
+
+def _kaikei(args) -> int:
+    from pathlib import Path
+
+    from . import kaikei as kk
+    from .kaikei import report as kr
+    try:
+        if args.action == "new":
+            if Path(args.book).exists():
+                print(f"{args.book} はもうあります（上書きしません）")
+                return 1
+            if not (args.company and args.start and args.end):
+                print("--company・--start・--end を入れてください")
+                return 2
+            Path(args.book).write_text(kk.dump(kk.new_book(args.company, args.start, args.end, args.kind)), encoding="utf-8", newline="\n")
+            print(f"帳簿を作りました: {args.book}")
+            return 0
+        book = kk.load(args.book)
+        if not args.no_depreciation:
+            book = kk.with_depreciation(book)
+        tb = kk.trial_balance(book)
+        if args.action == "check":
+            n = len(kk.entries(book))
+            print(f"仕訳 {n:,}件・借方合計 {tb['debit_total']:,}円・貸方合計 {tb['credit_total']:,}円・" + ("貸借一致" if tb["balanced"] else "貸借不一致"))
+            for c in kk.asset_check(book) + kk.class_check(book) + kk.depreciation(book)["notes"]:
+                print("確かめて: " + c)
+            return 0 if tb["balanced"] else 1
+        if not args.output:
+            print("-o を入れてください")
+            return 2
+        if args.action == "report":
+            Path(args.output).write_text(kr.build(book, make_depreciation=False), encoding="utf-8", newline="\n")
+            print(f"帳簿一式を書き出しました: {args.output}")
+            return 0
+        out = Path(args.output)
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "残高試算表.csv").write_bytes(kk.balance_csv(book))
+        (out / "月次推移表.csv").write_bytes(kk.trend_csv(book))
+        (out / "仕訳帳.csv").write_bytes(kk.journal_csv(book))
+        import json as _json
+        (out / "減価償却_depreciation.json").write_text(_json.dumps(kk.red_depreciation(book), ensure_ascii=False, indent=1) + "\n",
+                                                     encoding="utf-8", newline="\n")
+        print(f"書き出しました: {out}（残高試算表.csv は opentax report --balance、減価償却_depreciation.json は法人税の入力の depreciation へ）")
+        return 0
+    except kk.KaikeiError as e:
+        print(f"帳簿の誤り: {e}")
+        return 1
 
 
 def _kigen(args) -> int:

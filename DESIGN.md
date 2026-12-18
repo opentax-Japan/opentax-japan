@@ -2249,3 +2249,22 @@ YELLOW＝消費税（2026-11-22 利用者の決定）。今は `opentax shohi`�
   限界（docstring・画面に書いた）: 前に読んだ請求書との重なり・ref の無い領収書とレシートの重なりは見ない。「登録番号あり」は形だけ。非課税・不課税の額は入れられない。
 - まだのもの: 支払方法、署名がないときの「未検証」表示、経産省の標準電子レシートの項目との対応づけ、署名（Ed25519）、入口（easy）で写真から QR を先に読むこと、
   集計を YELLOW の入力（purchases・non_invoice_purchases）へ渡すこと、税抜（incl 0）の書類を作る画面。
+
+## 37. OpenTax 会計（仕訳入力から決算書・別表まで。2026-12-18 利用者「OpenTax 会計を作って」）
+
+- 目的: 会計ソフトを使わずに、仕訳 → 総勘定元帳 → 残高試算表 → 固定資産台帳（減価償却の仕訳を自動で作る） → 決算書 → 別表（申告書一式）まで一続きにする。
+- 帳簿は1つの JSON（`opentax-kaikei/1`。見本 tests/cases/kaikei-sample/book.json は架空の法人）。company（name・kind＝法人|個人）・period（start・end）・
+  accounts（既定の科目一覧 src/opentax/kaikei/rules/accounts.json に足す・上書き。区分は決算書と同じ11区分、credit で貸方の向き）・
+  opening（期首残高。借方・貸方の向きの合計が合わなければ止める）・entries（複合仕訳 lines か、簡単な形 dr・cr・amount）・assets（固定資産台帳）。
+- 止めるもの（KaikeiError）: 借方≠貸方の仕訳、知らない科目、会計期間の外の日付、マイナスの金額、期首残高の不一致・損益科目の期首残高、
+  前期以前取得で期首帳簿価額のない資産、償却額が帳簿価額を超えるもの。
+- 減価償却: opentax.depreciation.compute（§21。耐用年数省令の償却率・法人税法施行令第48条の2・第59条・第61条、端数は法人切り捨て・個人切り上げ）で
+  償却限度額（個人は償却費）を出し、「減価償却費／資産の科目」（直接法）を期末の日付・auto="depreciation" で作る（作り直すたびに置き換える）。
+  amount を入れればその額で作る（法人で限度額を超えれば別表四の加算を知らせる）。計算の対象外の資産は amount がなければ止める。
+  法人の税務上の期首未償却残額＝期首帳簿価額＋前期繰越償却超過額（取得価額まで）。
+- 書き出し（`opentax kaikei export`）: 残高試算表.csv（opentax report --balance・intake でそのまま読める）、月次推移表.csv、仕訳帳.csv（opentax.journal で読める。
+  複合仕訳は諸口）、減価償却_depreciation.json（法人税の入力の depreciation＝別表十六(一)(二)の形）。
+- 帳簿一式の HTML（`opentax kaikei report`）: 残高試算表・固定資産台帳・決算書（法人。opentax.kessan）・総勘定元帳・仕訳帳。台帳と試算表の帳簿価額の違い、
+  帳簿の区分と決算書の区分（red.gaikyo._classify）の違いを先頭に出す。
+- まだのもの: Web 画面での仕訳入力、消費税の税区分（YELLOW の入力へ）、補助科目・部門、決算整理（損益振替・繰越）と翌期への繰越、
+  個人の事業専用割合・家事按分、売却・除却、少額・一括償却資産（§35）、intake が減価償却_depreciation.json を読むこと、銀行・カードの明細の取り込み。
